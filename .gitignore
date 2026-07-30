@@ -24,3 +24,4 @@ Thumbs.db
 !/UI/build-resources/ffmpeg/**
 !/UI/build-resources/defaults/
 !/UI/build-resources/defaults/config.json
+!/UI/build-resources/installer.nsh

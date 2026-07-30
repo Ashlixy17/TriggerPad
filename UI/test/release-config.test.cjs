@@ -29,3 +29,21 @@ test('发布默认配置存在且所有事件均未绑定音频', () => {
     assert.equal(value.AudioName, null, `${callback}.AudioName 必须为 null`)
   }
 })
+
+test('NSIS 构建清单锁定当前用户范围并保留用户数据', () => {
+  // 原配置没有显式锁定安装范围，辅助安装向导会同时暴露当前用户与所有用户，
+  // 从而产生 HKCU/HKLM 两套状态。这里验证项目自己的发布承诺，而不是匹配
+  // electron-builder 模板文本；宏能否编译及实际安装范围由集成测试继续验证。
+  const nsis = packageJson.build.nsis
+
+  assert.equal(nsis.oneClick, false)
+  assert.equal(nsis.perMachine, false)
+  assert.equal(nsis.allowElevation, false)
+  assert.equal(nsis.deleteAppDataOnUninstall, false)
+  assert.equal(nsis.include, 'build-resources/installer.nsh')
+  assert.equal(
+    fs.existsSync(path.join(uiRoot, nsis.include)),
+    true,
+    '自定义 NSIS include 必须存在'
+  )
+})

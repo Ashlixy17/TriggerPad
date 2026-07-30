@@ -51,7 +51,11 @@
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "include": "build-resources/installer.nsh",
       "installerIcon": "build-resources/TriggerPad.ico",
       "uninstallerIcon": "build-resources/TriggerPad.ico"
     }
