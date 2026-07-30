@@ -368,6 +368,19 @@ body .theme-light .native-check:checked {
 .console-line b.warn { color: #e6c86e; }
 .console-line b.error { color: #f08080; }
 .console-line span { color: #d4d4d4; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* 原日志区域让全部记录参与普通文档流，DOM 高度和节点数量会随着日志持续增长。
+   虚拟空间只保留总滚动高度，可见行通过绝对定位放到测量位置；
+   修改目的是让实际挂载节点只由视口和 overscan 决定，同时继续支持长日志自动换行。 */
+.log-panel { position: relative; }
+.log-panel-head { flex: 0 0 46px; }
+.log-head-actions { display: flex; align-items: center; gap: 10px; }
+.log-retained-count { color: #879197; font-size: 11px; font-variant-numeric: tabular-nums; }
+.virtual-log-space { position: relative; width: 100%; }
+.virtual-console-line { position: absolute; top: 0; left: 0; width: 100%; }
+.new-log-action { position: absolute; right: 22px; bottom: 18px; z-index: 2; min-height: 30px; padding: 0 12px; border: 1px solid var(--accent-color); border-radius: 15px; color: #fff; background: var(--accent-color); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28); font-size: 12px; }
+.new-log-action:hover { filter: brightness(1.08); }
+.theme-light .log-retained-count { color: #7b858b; }
 .console-empty { color: #9a9a9a; }
 .console-empty > div:first-child { color: #6fcf97; }
 

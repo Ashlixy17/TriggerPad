@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { VirtualLogList } from './components/VirtualLogList'
+import { useLogStream } from './logging/use-log-stream'
 
 const defaultSettings = {
   LaunchAtStartup: true,
@@ -92,7 +94,6 @@ export default function App() {
   const [startingAudio, setStartingAudio] = useState('')
   const [outputDevices, setOutputDevices] = useState([])
   const [settings, setSettings] = useState(defaultSettings)
-  const [logs, setLogs] = useState([])
   const [isMaximized, setIsMaximized] = useState(false)
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(false)
   const [accentColor, setAccentColor] = useState('#3d82f5')
@@ -101,7 +102,18 @@ export default function App() {
   const toastSequence = useRef(0)
   const [systemTheme, setSystemTheme] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
 
-  const addLog = (type, message) => setLogs(items => [...items, [new Date().toLocaleTimeString('zh-CN', { hour12: false }), type, message]])
+  // 原实现把日志保存在无上限的 React 数组中，每条日志都会复制全部历史并触发一次渲染。
+  // 这里把日志接收交给有界、批量发布的日志流，再由虚拟列表限制实际 DOM 数量；
+  // 修改目的是让业务调用方式保持不变，同时使持续输入数万条日志时内存与渲染成本稳定。
+  const {
+    logs,
+    addLog,
+    clearLogs,
+    pendingCount,
+    isFollowing,
+    freezeLogs,
+    showLatestLogs
+  } = useLogStream()
   const showToast = message => {
     const id = `${Date.now()}-${++toastSequence.current}`
     setToastQueue(items => [...items, { id, message, closing: false }])
@@ -412,7 +424,7 @@ export default function App() {
         <section className="event-details panel"><PanelHead title="事件详情" />{selectedEvent ? <div className={`detail-body${scrollClass}`}><div className="detail-summary"><span>事件名称</span><strong>{selectedEvent.Trigger || selectedEvent.callback}</strong><code>{selectedEvent.callback}</code></div><div className="condition-row"><span>触发条件</span><p>{selectedEvent.Condition || '未设置条件说明'}</p></div><div className="form-list compact-form"><Field label="绑定音频"><select value={availableAudio.some(item => item.fileName === audioSelection) ? audioSelection : ''} onChange={event => setAudioSelection(event.target.value)}><option value="">未选择音频</option>{availableAudio.map(item => <option key={item.fileName} value={item.fileName}>{item.fileName}</option>)}</select></Field><Field label={<span className="event-volume-label"><input className="native-check" type="checkbox" checked={useCustomVolume} onChange={event => toggleCustomVolume(event.target.checked)} aria-label="单独使用事件触发音量" /><span>触发音量 · {effectiveEventVolume}%</span></span>}><input type="range" min="0" max="100" value={effectiveEventVolume} disabled={!useCustomVolume} onChange={event => setVolume(clampVolume(event.target.value))} onPointerUp={commitEventVolume} onKeyUp={commitEventVolume} onBlur={commitEventVolume} /></Field><div className="detail-actions"><button className="secondary" disabled={!audioSelection || testingAudio} onClick={testAudio}>测试播放</button><button className="primary bind" disabled={!canSaveBinding} onClick={bindAudio}>保存绑定</button></div></div></div> : <div className="empty-detail"><span>⌁</span><strong>选择左侧事件</strong><p>从事件队列中选择一项以查看详情</p></div>}</section>
         <aside className="audio-pool panel"><PanelHead title="音频池" /><div className="audio-pool-meta"><span>本地音频文件</span><strong>{audio.length}</strong></div><div className={`audio-list${scrollClass}`}>{audio.map(item => { const isPlaying = playingAudio === item.fileName || startingAudio === item.fileName; return <div className={`audio-item ${item.fileName === audioSelection ? 'selected' : ''} ${audioEnabled[item.fileName] === false ? 'disabled' : ''}`} key={item.fileName} onClick={() => { if (audioEnabled[item.fileName] !== false && editingAudio !== item.fileName) setAudioSelection(item.fileName) }}><input className="native-check audio-check" type="checkbox" checked={audioEnabled[item.fileName] !== false} onChange={event => { const enabled = event.target.checked; setAudioEnabled(current => ({ ...current, [item.fileName]: enabled })); if (!enabled && audioSelection === item.fileName) setAudioSelection('') }} onClick={event => event.stopPropagation()} aria-label={`${item.fileName} 可用于绑定`} />{editingAudio === item.fileName ? <form className="audio-rename-form" onSubmit={submitRenameAudio} onClick={event => event.stopPropagation()}><input className="audio-rename-input" value={renameValue} autoFocus disabled={renamingAudio} onChange={event => setRenameValue(event.target.value)} onBlur={() => { if (!renameCancelled.current) saveRenameAudio() }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); void saveRenameAudio() } if (event.key === 'Escape') { event.preventDefault(); cancelRenameAudio() } }} onClick={event => event.stopPropagation()} aria-label="重命名音频文件" /></form> : <span title={item.fileName}>{item.fileName}</span>}<div className="audio-item-actions" onClick={event => event.stopPropagation()}><button type="button" className={`audio-action ${isPlaying ? 'audio-pause' : 'audio-play'}`} title={isPlaying ? '停止播放' : '播放音频'} aria-label={isPlaying ? '停止播放' : '播放音频'} onClick={() => playAudioFile(item.fileName)} /><button type="button" className="audio-action audio-rename" title="重命名音频" aria-label="重命名音频" disabled={renamingAudio} onClick={() => beginRenameAudio(item.fileName)} /><button type="button" className="audio-action audio-delete" title="移除音频" aria-label="移除音频" disabled={renamingAudio} onClick={() => removeSound(item.fileName)} /></div></div> })}{!audio.length && <p className="empty-state">还没有音频文件</p>}</div><div className="audio-actions"><button onClick={importAudio}>导入音频</button><button onClick={clearAudio}>清空</button></div></aside>
       </>}
-      {tab === 'logs' && <div className="wide-view"><Logs logs={logs} onClear={() => setLogs([])} scrollClass={scrollClass} /></div>}
+      {tab === 'logs' && <div className="wide-view"><VirtualLogList logs={logs} pendingCount={pendingCount} isFollowing={isFollowing} onFreeze={freezeLogs} onShowLatest={showLatestLogs} onClear={clearLogs} scrollClass={scrollClass} /></div>}
       {tab === 'tools' && <div className="wide-view"><Tools scrollClass={scrollClass} onAudioPoolChanged={loadAudio} onLog={addLog} onToast={showToast} /></div>}
       {tab === 'settings' && <div className="wide-view"><Settings settings={settings} outputDevices={outputDevices} onUpdate={updateSettings} /></div>}
     </main>
@@ -423,20 +435,6 @@ export default function App() {
 
 function Metric({ label, value, good }) { return <div className="metric"><span>{label}</span><strong className={good ? 'good' : ''}>{value}</strong></div> }
 function StartControl({ running, onToggle }) { return <div className="start-block"><div className="listen-row"><span className="start-label">自动监听事件</span><span className={running ? 'signal live' : 'signal'}>{running ? '运行中' : '待启动'}</span></div><button className={running ? 'primary running' : 'primary'} onClick={onToggle}>{running ? '停止软件' : '启动软件'}</button></div> }
-function Logs({ logs, onClear, scrollClass }) {
-  const boxRef = useRef(null)
-  const followRef = useRef(true)
-  useEffect(() => {
-    const box = boxRef.current
-    if (!logs.length) followRef.current = true
-    if (box && followRef.current) box.scrollTop = box.scrollHeight
-  }, [logs.length])
-  const handleScroll = event => {
-    const box = event.currentTarget
-    followRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 32
-  }
-  return <section className="panel log-panel"><PanelHead title="运行日志" action="清空" onAction={onClear} /><div className={"log-box" + scrollClass} ref={boxRef} onScroll={handleScroll} role="log" aria-live="polite">{logs.length ? logs.map(([time, level, text], i) => <div className="console-line" key={i}><time>[{time}]</time> <b className={level.toLowerCase()}>{level}</b> <span>{text}</span></div>) : <div className="console-empty"><div>TriggerPad&gt;</div><div>暂无日志</div></div>}</div></section>
-}
 function Settings({ settings, outputDevices, onUpdate }) {
   const [activeSection, setActiveSection] = useState('interface')
   const [defaultVolumeDraft, setDefaultVolumeDraft] = useState(clampVolume(settings.DefaultVolume))

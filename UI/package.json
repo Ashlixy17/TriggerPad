@@ -16,6 +16,7 @@
     "verify-release": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-release.ps1"
   },
   "dependencies": {
+    "@tanstack/react-virtual": "3.14.9",
     "@vitejs/plugin-react": "latest",
     "vite": "latest",
     "react": "latest",
