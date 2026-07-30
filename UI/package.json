@@ -8,6 +8,7 @@
     "predev": "dotnet build ../Server/TriggerPad.csproj --configfile scripts/NuGet.Config",
     "dev": "concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && set VITE_DEV_SERVER_URL=http://127.0.0.1:5173 && electron .\"",
     "build": "vite build",
+    "test": "node --test test/*.test.cjs",
     "preview": "vite preview",
     "start": "electron .",
     "prepare-server": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-server.ps1",
@@ -41,8 +42,7 @@
       { "from": "build-resources/server", "to": "server" },
       { "from": "build-resources/ffmpeg", "to": "ffmpeg" },
       { "from": "build-resources/TriggerPad.ico", "to": "TriggerPad.ico" },
-      { "from": "../config.json", "to": "defaults/config.json" },
-      { "from": "../audio", "to": "defaults/audio" }
+      { "from": "build-resources/defaults/config.json", "to": "defaults/config.json" }
     ],
     "win": {
       "target": ["nsis"],

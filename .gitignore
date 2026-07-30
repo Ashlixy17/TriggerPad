@@ -22,3 +22,5 @@ Thumbs.db
 !/UI/build-resources/TriggerPad.ico
 !/UI/build-resources/ffmpeg/
 !/UI/build-resources/ffmpeg/**
+!/UI/build-resources/defaults/
+!/UI/build-resources/defaults/config.json
