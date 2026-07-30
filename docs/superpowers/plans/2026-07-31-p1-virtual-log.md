@@ -11,7 +11,7 @@
 ## Global Constraints
 
 - 环形缓冲区最多保留最近 5,000 条日志。
-- 同一批日志等待约 100ms 后一次提交给 React。
+- 同一批日志按照 `Settings.LogFlushInterval` 等待后一次提交给 React；允许值为 50、100、500、1,000ms，默认及非法值回退为 100ms。
 - 虚拟列表 overscan 使用 20 行，并支持自动换行后的动态行高。
 - 用户查看历史时冻结显示快照，后台继续有界接收；恢复跟随后显示最新快照。
 - 所有新增或修改的关键代码必须使用简体中文注释，注释必须说明原问题、修改原因和修改目的。
@@ -423,3 +423,75 @@ Expected: only the three listed files are committed.
 - Placeholder scan: no `TBD`, `TODO`, “implement later”, or undefined follow-up action remains.
 - Type consistency: buffer entries are `{ id, time, level, message }`; queued entries omit only `id`; hook and component use the same property names.
 - Scope safety: every commit uses explicit paths, and root personal data is excluded.
+
+---
+
+### Task 5: 可配置日志刷新间隔
+
+**Files:**
+- Create: `UI/src/logging/log-batch-scheduler.mjs`
+- Create: `UI/test/log-batch-scheduler.test.cjs`
+- Modify: `UI/src/logging/log-buffer.mjs`
+- Modify: `UI/src/logging/use-log-stream.js`
+- Modify: `UI/src/App.jsx`
+
+**Interfaces:**
+- Produces: `LOG_FLUSH_INTERVAL_OPTIONS`、`DEFAULT_LOG_FLUSH_INTERVAL_MS`、`normalizeLogFlushInterval(value)`
+- Produces: `LogBatchScheduler.schedule(delayMs)`、`reschedule(delayMs)`、`cancel()`
+- Changes: `useLogStream({ flushIntervalMs })`
+- Changes: default setting `LogFlushInterval: 100`
+
+- [ ] **Step 1: Write failing interval normalization tests**
+
+Assert that 50, 100, 500 and 1,000 remain unchanged, while missing, string, zero, negative and unsupported values return 100.
+
+- [ ] **Step 2: Run the focused test and verify RED**
+
+Run: `cd UI; node --test test/log-batch-scheduler.test.cjs`
+
+Expected: FAIL because the scheduler module and normalization exports do not exist.
+
+- [ ] **Step 3: Write failing deterministic reschedule tests**
+
+Inject fake `setTimer` and `clearTimer` functions. Assert that:
+
+- repeated `schedule` calls create only one timer;
+- `reschedule(500)` clears the previous timer and creates one 500ms timer;
+- firing the callback releases the scheduled state and invokes flush once;
+- `cancel()` clears a pending timer but creates no replacement.
+
+- [ ] **Step 4: Implement normalization and the minimal scheduler**
+
+Add detailed Simplified Chinese comments explaining that a hard-coded 100ms cannot support the future settings option, unrestricted values could create busy polling or excessive delay, and rescheduling is required for a setting change to take effect immediately.
+
+- [ ] **Step 5: Update the hook and App setting**
+
+Change the hook to `useLogStream({ flushIntervalMs = DEFAULT_LOG_FLUSH_INTERVAL_MS } = {})`. Use the normalized value for scheduling and reschedule an already pending timer when it changes. Add `LogFlushInterval: 100` to `defaultSettings`, and call:
+
+```js
+useLogStream({ flushIntervalMs: settings.LogFlushInterval })
+```
+
+Do not add a settings control in this task.
+
+- [ ] **Step 6: Run all verification**
+
+Run:
+
+```powershell
+cd UI
+npm test
+npm run build
+npm run verify-logs
+```
+
+Expected: all tests pass, production build succeeds, and the 100,000-entry verifier retains exactly 5,000 logs.
+
+- [ ] **Step 7: Commit**
+
+Run:
+
+```powershell
+git add -- UI/src/logging/log-batch-scheduler.mjs UI/test/log-batch-scheduler.test.cjs UI/src/logging/log-buffer.mjs UI/src/logging/use-log-stream.js UI/src/App.jsx
+git commit --only -m "feat: 支持可配置日志刷新间隔" -- UI/src/logging/log-batch-scheduler.mjs UI/test/log-batch-scheduler.test.cjs UI/src/logging/log-buffer.mjs UI/src/logging/use-log-stream.js UI/src/App.jsx
+```
