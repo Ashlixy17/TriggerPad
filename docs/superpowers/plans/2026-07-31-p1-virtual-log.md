@@ -105,7 +105,7 @@ Run:
 
 ```powershell
 git add -- UI/src/logging/log-buffer.mjs UI/test/log-buffer.test.cjs
-git commit --only -- UI/src/logging/log-buffer.mjs UI/test/log-buffer.test.cjs -m "feat: 添加有界日志环形缓冲区"
+git commit --only -m "feat: 添加有界日志环形缓冲区" -- UI/src/logging/log-buffer.mjs UI/test/log-buffer.test.cjs
 ```
 
 Expected: the commit contains only the two listed files.
@@ -197,7 +197,7 @@ Run:
 
 ```powershell
 git add -- UI/src/logging/log-stream-state.mjs UI/src/logging/use-log-stream.js UI/test/log-stream-state.test.cjs
-git commit --only -- UI/src/logging/log-stream-state.mjs UI/src/logging/use-log-stream.js UI/test/log-stream-state.test.cjs -m "feat: 批量发布并冻结历史日志快照"
+git commit --only -m "feat: 批量发布并冻结历史日志快照" -- UI/src/logging/log-stream-state.mjs UI/src/logging/use-log-stream.js UI/test/log-stream-state.test.cjs
 ```
 
 Expected: the commit contains only the three listed files.
@@ -212,38 +212,36 @@ Expected: the commit contains only the three listed files.
 - Modify: `UI/src/styles.css`
 - Modify: `UI/package.json`
 - Modify: `UI/package-lock.json`
-- Create: `UI/test/virtual-log-contract.test.cjs`
+- Create: `UI/test/electron-log-harness.cjs`
+- Create: `UI/test/virtual-log.integration.test.cjs`
 
 **Interfaces:**
 - Consumes: `useLogStream()` result
 - Produces: `VirtualLogList({ logs, pendingCount, isFollowing, onFreeze, onShowLatest, onClear, scrollClass })`
 - Changes `App.jsx` to use `addLog` and `clearLogs` from `useLogStream`
 
-- [ ] **Step 1: Write the failing virtual-log contract test**
+- [ ] **Step 1: Write the failing Electron integration test**
 
-Read source files and assert the intended integration contract before it exists:
+Build the real renderer, launch a hidden Electron window with the production preload, register controlled IPC responses, send 10,000 `server:log` events, open the log tab, and inspect real DOM behavior:
 
 ```js
-test('日志界面使用固定容量日志流和动态虚拟列表', async () => {
-  const appSource = await fs.readFile(path.join(root, 'src', 'App.jsx'), 'utf8')
-  const listSource = await fs.readFile(path.join(root, 'src', 'components', 'VirtualLogList.jsx'), 'utf8')
+test('输入一万条日志后只保留有界数据并挂载视口附近节点', async () => {
+  const result = await runElectronLogHarness({ logCount: 10000 })
 
-  assert.match(appSource, /useLogStream/)
-  assert.match(appSource, /VirtualLogList/)
-  assert.doesNotMatch(appSource, /logs\.map\(/)
-  assert.match(listSource, /useVirtualizer/)
-  assert.match(listSource, /measureElement/)
-  assert.match(listSource, /getItemKey/)
+  assert.equal(result.retainedCount, 5000)
+  assert.ok(result.mountedLineCount > 0)
+  assert.ok(result.mountedLineCount < 200)
+  assert.equal(result.lastMessage, '压力日志 9999')
 })
 ```
 
-This contract test supplements, but does not replace, the pure behavioral tests from Tasks 1 and 2.
+The Electron harness must query application behavior through visible status text and rendered DOM counts. It must not grep source text or mock React/TanStack internals.
 
 - [ ] **Step 2: Run the contract test and verify RED**
 
-Run: `cd UI; node --test test/virtual-log-contract.test.cjs`
+Run: `cd UI; npm run build; node --test test/virtual-log.integration.test.cjs`
 
-Expected: FAIL because `VirtualLogList.jsx` does not exist.
+Expected against the original implementation: FAIL because all 10,000 logs are retained and rendered rather than being capped and virtualized.
 
 - [ ] **Step 3: Install the pinned virtualizer dependency**
 
@@ -299,7 +297,7 @@ Add styles for the total-height inner container, absolute rows, and new-log acti
 
 - [ ] **Step 7: Run focused tests, full tests, and build**
 
-Run: `cd UI; node --test test/virtual-log-contract.test.cjs`
+Run: `cd UI; node --test test/virtual-log.integration.test.cjs`
 
 Expected: PASS.
 
@@ -316,8 +314,8 @@ Expected: Vite build succeeds and resolves `@tanstack/react-virtual@3.14.9`.
 Run:
 
 ```powershell
-git add -- UI/src/components/VirtualLogList.jsx UI/src/App.jsx UI/src/styles.css UI/package.json UI/package-lock.json UI/test/virtual-log-contract.test.cjs
-git commit --only -- UI/src/components/VirtualLogList.jsx UI/src/App.jsx UI/src/styles.css UI/package.json UI/package-lock.json UI/test/virtual-log-contract.test.cjs -m "perf: 虚拟化运行日志渲染"
+git add -- UI/src/components/VirtualLogList.jsx UI/src/App.jsx UI/src/styles.css UI/package.json UI/package-lock.json UI/test/electron-log-harness.cjs UI/test/virtual-log.integration.test.cjs
+git commit --only -m "perf: 虚拟化运行日志渲染" -- UI/src/components/VirtualLogList.jsx UI/src/App.jsx UI/src/styles.css UI/package.json UI/package-lock.json UI/test/electron-log-harness.cjs UI/test/virtual-log.integration.test.cjs
 ```
 
 Expected: the commit excludes root `config.json` and `audio/`.
@@ -414,7 +412,7 @@ Run:
 
 ```powershell
 git add -- UI/scripts/verify-log-performance.cjs UI/test/log-performance.test.cjs UI/package.json
-git commit --only -- UI/scripts/verify-log-performance.cjs UI/test/log-performance.test.cjs UI/package.json -m "test: 增加日志高负载验收"
+git commit --only -m "test: 增加日志高负载验收" -- UI/scripts/verify-log-performance.cjs UI/test/log-performance.test.cjs UI/package.json
 ```
 
 Expected: only the three listed files are committed.
