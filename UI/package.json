@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "start": "electron .",
     "prepare-server": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-server.ps1",
-    "package": "npm run prepare-server && npm run build && set ELECTRON_BUILDER_CACHE=%TEMP%\\electron-builder-cache && electron-builder --win nsis"
+    "package": "npm run prepare-server && npm run build && set ELECTRON_BUILDER_CACHE=%TEMP%\\electron-builder-cache && electron-builder --win nsis",
+    "verify-release": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-release.ps1"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
