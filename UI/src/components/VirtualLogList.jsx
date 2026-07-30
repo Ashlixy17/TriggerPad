@@ -92,4 +92,3 @@ export function VirtualLogList({
     </button>}
   </section>
 }
-

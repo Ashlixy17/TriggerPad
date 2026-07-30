@@ -81,4 +81,3 @@ run().catch(error => {
   process.stderr.write(`${error.stack || error.message}\n`)
   app.exit(1)
 })
-

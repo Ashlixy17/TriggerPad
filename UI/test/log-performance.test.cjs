@@ -21,4 +21,3 @@ test('持续输入十万条日志后缓冲区仍只保留五千条', async () =>
   assert.equal(snapshot[0].message, '日志 95000')
   assert.equal(snapshot.at(-1).message, '日志 99999')
 })
-
