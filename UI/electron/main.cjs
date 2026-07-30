@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, systemPreferences } = require
 const { execFile, execFileSync, spawn } = require('child_process')
 const fs = require('fs/promises')
 const path = require('path')
+const { initializePackagedRuntimeData } = require('./runtime-data.cjs')
 
 const developmentRoot = path.join(__dirname, '..', '..')
 let configPath
@@ -243,16 +244,15 @@ async function initializeRuntimeData() {
   await fs.mkdir(converterInputPath, { recursive: true })
   await fs.mkdir(converterOutputPath, { recursive: true })
   if (!app.isPackaged) return
-  const defaultsRoot = path.join(process.resourcesPath, 'defaults')
-  await fs.mkdir(audioPath, { recursive: true })
-  try { await fs.access(configPath) } catch { await fs.copyFile(path.join(defaultsRoot, 'config.json'), configPath) }
-  const defaultAudioPath = path.join(defaultsRoot, 'audio')
-  try {
-    await fs.access(defaultAudioPath)
-    await fs.cp(defaultAudioPath, audioPath, { recursive: true, force: false, errorOnExist: false })
-  } catch (error) {
-    if (error?.code !== 'ENOENT') throw error
-  }
+  // 原逻辑会在首次启动时把安装包内 defaults/audio 复制进用户音频池，
+  // 这会让个人音频误打包风险继续传播到运行目录，也与“首次音频池为空”冲突。
+  // 初始化职责现已集中到可测试模块：只复制干净默认配置，并创建空音频目录；
+  // 用户已有配置和已导入音频均不会被升级或重装过程覆盖。
+  await initializePackagedRuntimeData({
+    resourcesPath: process.resourcesPath,
+    configPath,
+    audioPath
+  })
 }
 
 function sendServerLog(level, message) {
