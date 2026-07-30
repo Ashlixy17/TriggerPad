@@ -7,7 +7,11 @@ const defaultSettings = {
   Theme: 'dark',
   DefaultVolume: 68,
   OutputDevice: 'default',
-  SmoothScroll: true
+  SmoothScroll: true,
+  // 原日志刷新间隔只存在于 Hook 的硬编码中，未来设置页无法读取或保存该行为。
+  // 先把 100ms 默认值纳入 Settings 数据模型，是为了让后续四档下拉框只需更新现有字段，
+  // 达到不再改动日志底层接口即可切换刷新速率的目的。
+  LogFlushInterval: 100
 }
 
 function hexToRgba(hex, alpha) {
@@ -113,7 +117,7 @@ export default function App() {
     isFollowing,
     freezeLogs,
     showLatestLogs
-  } = useLogStream()
+  } = useLogStream({ flushIntervalMs: settings.LogFlushInterval })
   const showToast = message => {
     const id = `${Date.now()}-${++toastSequence.current}`
     setToastQueue(items => [...items, { id, message, closing: false }])
