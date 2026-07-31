@@ -18,7 +18,9 @@ let ffprobePath
 const audioExtensions = new Set(['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac', '.wma'])
 const converterExtensions = new Set(['.wav', '.mp3', '.m4a'])
 const fallbackAccentColor = '#3d82f5'
-const settingKeys = new Set(['LaunchAtStartup', 'Theme', 'DefaultVolume', 'OutputDevice', 'SmoothScroll'])
+// 修改原因：事件音频和音频池预听需要使用不同的输出端点。
+// 达成目标：允许持久化本地预听输出设备，避免预听音频被发送到虚拟麦克风。
+const settingKeys = new Set(['LaunchAtStartup', 'Theme', 'DefaultVolume', 'OutputDevice', 'LocalPreviewOutputDevice', 'SmoothScroll'])
 const eventStateKeys = new Set(['AudioName', 'Enabled', 'UseCustomVolume', 'TriggerVolume'])
 const readBaseConfig = async () => JSON.parse(await fs.readFile(configPath, 'utf8'))
 async function readEventState() {

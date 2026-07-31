@@ -33,6 +33,8 @@ docs/
   - `TriggerPad_Project_Flow_Understanding.md`：基于 PRD 的项目流程理解。
 - `architecture/adr/`
   - `ADR-0001-GSI核心与事件边界.md`：GSI 核心与业务模块的边界决策。
+  - `ADR-0002-关闭窗口后驻留系统托盘.md`：主窗口关闭、托盘驻留和完整退出的生命周期决策。
+  - `ADR-0003-虚拟麦克风与应用侧混音.md`：虚拟麦克风、真实麦克风直通和音效混音的架构决策。
 - `development/`
   - `TriggerPad_Implementation_and_Roadmap.md`：当前实现说明、开发进度、后续路线和运行方式。
 - `development/cs2-gsi/`

@@ -70,7 +70,14 @@ void PlayConfiguredEvent(string callback)
         var volume = useCustomVolume
             ? Math.Clamp(eventConfig["TriggerVolume"]?.Value<int>() ?? defaultVolume, 0, 100)
             : defaultVolume;
-        var outputDevice = settings?["OutputDevice"]?.Value<string>() ?? "default";
+        // 修改原因：正式事件与“测试给队友听”必须共享虚拟麦克风输出端，不能回退到扬声器。
+        // 达成目标：未配置虚拟输出设备时跳过播放，避免将本应发送给队友的音效误播到本地。
+        var outputDevice = settings?["OutputDevice"]?.Value<string>();
+        if (string.IsNullOrWhiteSpace(outputDevice) || outputDevice == "default")
+        {
+            Console.Error.WriteLine("未配置虚拟麦克风输出设备，已跳过事件音频播放。");
+            return;
+        }
         var result = audioEngine.Play($"event:{callback}", Path.Combine(audioDirectory, audioName), volume, outputDevice);
         if (result.UsedFallback) Console.WriteLine($"输出设备不可用，已回退到默认设备：{result.DeviceName}");
         Console.WriteLine($"{audioName} 已使用 {volume}% 音量播放");
