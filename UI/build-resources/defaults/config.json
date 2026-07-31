@@ -3,6 +3,7 @@
     "LaunchAtStartup": false,
     "Theme": "dark",
     "DefaultVolume": 100,
+    "ProbabilityCalculationMode": "normalized-weight",
     "InputDevice": "default",
     "OutputDevice": "",
     "LocalPreviewOutputDevice": "default"

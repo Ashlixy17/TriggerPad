@@ -37,6 +37,7 @@ docs/
   - `ADR-0001-GSI核心与事件边界.md`：GSI 核心与业务模块的边界决策。
   - `ADR-0002-关闭窗口后驻留系统托盘.md`：主窗口关闭、托盘驻留和完整退出的生命周期决策。
   - `ADR-0003-虚拟麦克风与应用侧混音.md`：虚拟麦克风、真实麦克风直通和音效混音的架构决策。
+  - `ADR-0004-事件多音频概率绑定与空播放语义.md`：多音频绑定、概率计算模式以及事件触发后不播放的语义决策。
 - `development/`
   - `TriggerPad_Implementation_and_Roadmap.md`：当前实现说明、开发进度、后续路线和运行方式。
   - 仓库根目录 `Driver/TriggerPadVirtualAudio/README.md`：自研虚拟音频驱动契约、工具链要求与实现进度。
