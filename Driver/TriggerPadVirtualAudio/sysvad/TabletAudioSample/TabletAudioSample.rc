@@ -1,0 +1,32 @@
+/*++
+
+Copyright (c) Microsoft Corporation All Rights Reserved
+
+Module Name:
+
+    TabletAudioSample.rc
+
+Abstract:
+
+
+--*/
+
+#include <windows.h>
+
+#include <ntverp.h>
+
+#define VER_FILETYPE                VFT_DRV
+#define VER_FILESUBTYPE             VFT2_DRV_SOUND
+// 修改原因：资源信息仍显示 Microsoft Tablet 示例名称，无法体现实际驱动身份。
+// 达成目标：文件属性与最终生成的 TriggerPad 驱动名称保持一致。
+#define VER_FILEDESCRIPTION_STR     "TriggerPad Virtual Audio Driver"
+#define VER_INTERNALNAME_STR        "TriggerPadVirtualAudio.sys"
+#define VER_ORIGINALFILENAME_STR    "TriggerPadVirtualAudio.sys"
+
+#define VER_LEGALCOPYRIGHT_YEARS    "2013"
+#define VER_LEGALCOPYRIGHT_STR	    "Copyright (C) Microsoft Corp." VER_LEGALCOPYRIGHT_YEARS
+
+#include "common.ver"
+
+
+

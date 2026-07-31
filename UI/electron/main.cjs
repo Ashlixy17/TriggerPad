@@ -1,8 +1,9 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, systemPreferences } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, systemPreferences, Tray } = require('electron')
 const { execFile, execFileSync, spawn } = require('child_process')
 const fs = require('fs/promises')
 const path = require('path')
 const { initializePackagedRuntimeData } = require('./runtime-data.cjs')
+const { virtualAudioContract, findTriggerPadVirtualInput } = require('./virtual-audio-contract.cjs')
 
 const developmentRoot = path.join(__dirname, '..', '..')
 let configPath
@@ -18,9 +19,9 @@ let ffprobePath
 const audioExtensions = new Set(['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac', '.wma'])
 const converterExtensions = new Set(['.wav', '.mp3', '.m4a'])
 const fallbackAccentColor = '#3d82f5'
-// 修改原因：事件音频和音频池预听需要使用不同的输出端点。
-// 达成目标：允许持久化本地预听输出设备，避免预听音频被发送到虚拟麦克风。
-const settingKeys = new Set(['LaunchAtStartup', 'Theme', 'DefaultVolume', 'OutputDevice', 'LocalPreviewOutputDevice', 'SmoothScroll'])
+// 修改原因：真实麦克风、虚拟输出和本地预听属于三条不同的设备选择。
+// 达成目标：分别持久化三类端点，避免人声来源或本地预听被错误路由。
+const settingKeys = new Set(['LaunchAtStartup', 'Theme', 'DefaultVolume', 'InputDevice', 'OutputDevice', 'LocalPreviewOutputDevice', 'SmoothScroll'])
 const eventStateKeys = new Set(['AudioName', 'Enabled', 'UseCustomVolume', 'TriggerVolume'])
 const readBaseConfig = async () => JSON.parse(await fs.readFile(configPath, 'utf8'))
 async function readEventState() {
@@ -108,6 +109,13 @@ let converterRunning = false
 let gracefulStopTimer = null
 let exitAfterServerStops = false
 let allowAppQuit = false
+// 修改原因：主窗口隐藏后需要保留明确的恢复与完整退出入口。
+// 达成目标：托盘负责应用常驻，只有显式退出才释放虚拟麦克风和子进程。
+let tray = null
+let isQuitting = false
+// 修改原因：虚拟麦克风状态来自独立 Audio Host，窗口打开后需要立即展示最近状态。
+// 达成目标：在状态事件到达前也能向新窗口返回一致的初始状态。
+let virtualMicrophoneState = { state: 'stopped', message: '尚未启动真实麦克风直通。' }
 
 function configureRuntimePaths() {
   eventStatePath = path.join(app.getPath('userData'), 'event-state.json')
@@ -156,6 +164,13 @@ function broadcastPreviewState(state) {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('audio:preview-state', state)
 }
 
+// 修改原因：虚拟麦克风直通是常驻链路，不能复用短音效的频道状态。
+// 达成目标：独立广播启动、运行、停止和错误状态，供设置页与日志诊断使用。
+function broadcastVirtualMicrophoneState(state) {
+  virtualMicrophoneState = state || { state: 'stopped' }
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send('audio:virtual-microphone-state', virtualMicrophoneState)
+}
+
 function handleAudioHostLine(line) {
   if (!line.trim()) return
   let message
@@ -165,6 +180,11 @@ function handleAudioHostLine(line) {
   }
   if (message.type === 'state') {
     broadcastPreviewState(message)
+    return
+  }
+  if (message.type === 'virtual-microphone-state') {
+    broadcastVirtualMicrophoneState(message)
+    if (message.state === 'error') sendServerLog('ERROR', `虚拟麦克风：${message.message || '未知错误'}`)
     return
   }
   if (message.type !== 'response' || !message.id) return
@@ -199,11 +219,13 @@ function ensureAudioHost() {
   child.on('error', error => {
     rejectAudioHostRequests(error)
     broadcastPreviewState({ channel: 'system', state: 'error', message: error.message })
+    broadcastVirtualMicrophoneState({ state: 'error', message: error.message })
   })
   child.on('close', code => {
     if (audioHostProcess === child) audioHostProcess = null
     previewChannels.clear()
     rejectAudioHostRequests(new Error(`Audio host exited with code ${code ?? 'unknown'}`))
+    broadcastVirtualMicrophoneState({ state: 'error', message: `音频服务已退出，代码 ${code ?? 'unknown'}。` })
   })
   return child
 }
@@ -226,6 +248,44 @@ function sendAudioHostCommand(command, timeoutMs = 10000) {
       reject(error)
     })
   })
+}
+
+// 修改原因：应用启动和设备设置变化时，都需要用同一套规则重建真实麦克风直通。
+// 达成目标：未配置虚拟端时保持静音；配置完整时自动启动或实时切换设备。
+async function syncVirtualMicrophoneFromConfig() {
+  const config = await readBaseConfig()
+  const settings = config.Settings || {}
+  const inputDevice = typeof settings.InputDevice === 'string' && settings.InputDevice ? settings.InputDevice : 'default'
+  const configuredOutputDevice = typeof settings.OutputDevice === 'string' ? settings.OutputDevice : ''
+  const outputDevices = await sendAudioHostCommand({ command: 'list-devices' })
+  const configuredDeviceAvailable = outputDevices.some(device => device.Id === configuredOutputDevice)
+  const integratedOutput = findTriggerPadVirtualInput(outputDevices)
+  // 修改原因：自研驱动重装后端点 ID 可能变化，首次安装时配置中也没有可用 ID。
+  // 达成目标：保留仍可用的人工选择；未配置或旧端点失效时自动采用 TriggerPad 内置播放端。
+  const outputDevice = configuredDeviceAvailable
+    ? configuredOutputDevice
+    : (integratedOutput?.Id || configuredOutputDevice)
+
+  if (integratedOutput && outputDevice === integratedOutput.Id && configuredOutputDevice !== integratedOutput.Id) {
+    config.Settings = { ...settings, OutputDevice: integratedOutput.Id }
+    await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
+    sendServerLog('INFO', `已自动连接 ${virtualAudioContract.renderEndpointName}。`)
+  }
+
+  const result = !outputDevice || outputDevice === 'default'
+    ? await sendAudioHostCommand({ command: 'virtual-microphone-stop' })
+    : await sendAudioHostCommand({ command: 'virtual-microphone-start', inputDevice, outputDevice })
+
+  // 命令响应与异步状态事件字段一致；主动广播可避免窗口错过 Audio Host 的启动事件。
+  broadcastVirtualMicrophoneState({
+    state: result.State,
+    inputDeviceId: result.InputDeviceId,
+    inputDeviceName: result.InputDeviceName,
+    outputDeviceId: result.OutputDeviceId,
+    outputDeviceName: result.OutputDeviceName,
+    message: result.Message,
+  })
+  return virtualMicrophoneState
 }
 
 function stopAudioHost() {
@@ -443,12 +503,35 @@ ipcMain.handle('settings:update', async (_event, changes) => {
     if (settingKeys.has(key)) config.Settings[key] = value
   }
   await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
+  // 修改原因：真实麦克风或虚拟输出端变化后，旧 WASAPI 流仍绑定原设备。
+  // 达成目标：保存设置后立即切换直通链路，不要求用户重启 TriggerPad。
+  if (Object.prototype.hasOwnProperty.call(changes || {}, 'InputDevice') || Object.prototype.hasOwnProperty.call(changes || {}, 'OutputDevice')) {
+    try { await syncVirtualMicrophoneFromConfig() }
+    catch (error) {
+      broadcastVirtualMicrophoneState({ state: 'error', message: error.message })
+      sendServerLog('ERROR', `切换虚拟麦克风失败：${error.message}`)
+    }
+  }
   return config.Settings
 })
 ipcMain.handle('audio:list', () => listAudio())
+// 修改原因：设置页此前只能枚举渲染端点，无法选择真实麦克风。
+// 达成目标：通过 Audio Host 返回录音端点，保持 NAudio 设备访问集中在 .NET 进程中。
+ipcMain.handle('audio:list-input-devices', async () => {
+  const devices = await sendAudioHostCommand({ command: 'list-input-devices' })
+  return (devices || []).map(device => ({ id: device.Id, name: device.Name, isDefault: Boolean(device.IsDefault) }))
+})
 ipcMain.handle('audio:list-output-devices', async () => {
   const devices = await sendAudioHostCommand({ command: 'list-devices' })
-  return (devices || []).map(device => ({ id: device.Id, name: device.Name, isDefault: Boolean(device.IsDefault) }))
+  const integratedOutput = findTriggerPadVirtualInput(devices)
+  return (devices || []).map(device => ({
+    id: device.Id,
+    name: device.Name,
+    isDefault: Boolean(device.IsDefault),
+    // 修改原因：设置页需要明确区分内置驱动端点与第三方虚拟声卡。
+    // 达成目标：用户能直接识别 TriggerPad 内置虚拟输入，不必记忆驱动端点名称。
+    isTriggerPadVirtualInput: device.Id === integratedOutput?.Id,
+  }))
 })
 ipcMain.handle('audio:preview-play', async (_event, options) => {
   const channel = options?.channel
@@ -458,7 +541,10 @@ ipcMain.handle('audio:preview-play', async (_event, options) => {
   const result = await sendAudioHostCommand({
     command: 'play', channel, fileName,
     volume: Math.max(0, Math.min(100, Math.round(Number(options?.volume) || 0))),
-    outputDevice: typeof options?.outputDevice === 'string' ? options.outputDevice : 'default'
+    outputDevice: typeof options?.outputDevice === 'string' ? options.outputDevice : 'default',
+    // 修改原因：事件测试必须忠实验证虚拟麦克风，本地预听才允许使用默认扬声器兜底。
+    // 达成目标：虚拟端失效时“播放测试”报错，音频池仍可在本地继续预听。
+    allowFallback: channel === 'pool'
   })
   const normalized = { deviceId: result.DeviceId, deviceName: result.DeviceName, usedFallback: Boolean(result.UsedFallback) }
   if (normalized.usedFallback) sendServerLog('WARN', `Selected audio output is unavailable; using ${normalized.deviceName}.`)
@@ -526,6 +612,7 @@ ipcMain.handle('audio:clear', async () => {
   await Promise.all(files.map(file => fs.rm(path.join(audioPath, file.fileName), { force: true })))
   return []
 })
+ipcMain.handle('audio:virtual-microphone-status', () => virtualMicrophoneState)
 ipcMain.handle('converter:list-input', () => listConverterFiles(converterInputPath))
 ipcMain.handle('converter:list-output', () => listConverterFiles(converterOutputPath))
 ipcMain.handle('converter:import', async event => {
@@ -628,6 +715,37 @@ ipcMain.handle('server:stop', () => {
   return { stopped: requestServerStop() }
 })
 
+// 修改原因：隐藏到托盘后的窗口仍然存在，不能通过“窗口数量为零”判断是否需要新建。
+// 达成目标：统一恢复、置前并聚焦唯一主窗口，避免重复创建 Electron 窗口。
+function showMainWindow() {
+  const win = BrowserWindow.getAllWindows()[0]
+  if (!win) return createWindow()
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  return win
+}
+
+// 修改原因：关闭按钮不再代表完全退出，用户需要一个始终可发现的后台入口。
+// 达成目标：提供“显示主窗口”和“退出 TriggerPad”两个语义明确的托盘操作。
+function createTray() {
+  if (tray) return
+  tray = new Tray(iconPath)
+  tray.setToolTip('TriggerPad')
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '显示主窗口', click: showMainWindow },
+    { type: 'separator' },
+    {
+      label: '退出 TriggerPad',
+      click: () => {
+        isQuitting = true
+        app.quit()
+      }
+    }
+  ]))
+  tray.on('click', showMainWindow)
+}
+
 const createWindow = () => {
   const win = new BrowserWindow({
     width: 800,
@@ -644,9 +762,11 @@ const createWindow = () => {
     webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.cjs') }
   })
   win.on('close', event => {
-    if (!serverProcess || allowAppQuit) return
+    // 修改原因：误点关闭不能中断真实麦克风直通或正在运行的事件监听。
+    // 达成目标：普通关闭只隐藏到托盘，完整退出流程仍允许窗口真正销毁。
+    if (isQuitting || allowAppQuit) return
     event.preventDefault()
-    requestServerStop({ quitApp: true })
+    win.hide()
   })
   const broadcastWindowState = () => {
     const maximized = win.isMaximized()
@@ -669,13 +789,28 @@ app.whenReady().then(async () => {
   await initializeRuntimeData()
   await initializeEventState()
   Menu.setApplicationMenu(null)
+  createTray()
+  // 修改原因：真实麦克风直通不应依赖用户点击“开始监听”。
+  // 达成目标：窗口读取配置前先完成内置端点自动发现，避免首次安装仍显示“未配置”。
+  try { await syncVirtualMicrophoneFromConfig() }
+  catch (error) {
+    broadcastVirtualMicrophoneState({ state: 'error', message: error.message })
+    sendServerLog('ERROR', `启动虚拟麦克风失败：${error.message}`)
+  }
   createWindow()
-  app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())
+  app.on('activate', showMainWindow)
 })
 app.on('before-quit', event => {
+  // 修改原因：托盘退出、系统注销和内部退出都必须走相同的子进程清理流程。
+  // 达成目标：先停止 GSI Server，再允许窗口销毁并释放虚拟麦克风 Audio Host。
+  isQuitting = true
   if (!serverProcess || allowAppQuit) return
   event.preventDefault()
   requestServerStop({ quitApp: true })
 })
-app.on('will-quit', stopAudioHost)
+app.on('will-quit', () => {
+  tray?.destroy()
+  tray = null
+  stopAudioHost()
+})
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())

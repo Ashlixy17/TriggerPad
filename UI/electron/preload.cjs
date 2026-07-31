@@ -7,7 +7,11 @@ contextBridge.exposeInMainWorld('triggerPad', {
   updateEventAudio: (callback, changes) => ipcRenderer.invoke('config:update-event-audio', { callback, changes }),
   updateSettings: changes => ipcRenderer.invoke('settings:update', changes),
   listAudio: () => ipcRenderer.invoke('audio:list'),
+  // 修改原因：渲染进程不能直接访问 Windows 录音端点。
+  // 达成目标：通过受控 IPC 枚举真实麦克风，并读取常驻直通链路状态。
+  listInputDevices: () => ipcRenderer.invoke('audio:list-input-devices'),
   listOutputDevices: () => ipcRenderer.invoke('audio:list-output-devices'),
+  getVirtualMicrophoneStatus: () => ipcRenderer.invoke('audio:virtual-microphone-status'),
   playPreviewAudio: options => ipcRenderer.invoke('audio:preview-play', options),
   stopPreviewAudio: channel => ipcRenderer.invoke('audio:preview-stop', channel),
   readAudio: fileName => ipcRenderer.invoke('audio:read', fileName),
@@ -46,6 +50,13 @@ contextBridge.exposeInMainWorld('triggerPad', {
     const listener = (_event, state) => callback(state)
     ipcRenderer.on('audio:preview-state', listener)
     return () => ipcRenderer.removeListener('audio:preview-state', listener)
+  },
+  // 修改原因：虚拟麦克风状态与短音效播放状态生命周期不同。
+  // 达成目标：让 UI 独立响应真实麦克风切换、运行和错误状态。
+  onVirtualMicrophoneState: callback => {
+    const listener = (_event, state) => callback(state)
+    ipcRenderer.on('audio:virtual-microphone-state', listener)
+    return () => ipcRenderer.removeListener('audio:virtual-microphone-state', listener)
   },
   onConverterProgress: callback => {
     const listener = (_event, update) => callback(update)

@@ -78,7 +78,9 @@ void PlayConfiguredEvent(string callback)
             Console.Error.WriteLine("未配置虚拟麦克风输出设备，已跳过事件音频播放。");
             return;
         }
-        var result = audioEngine.Play($"event:{callback}", Path.Combine(audioDirectory, audioName), volume, outputDevice);
+        // 修改原因：正式事件音效只属于队友语音链路，虚拟端失效时不能泄漏到本地扬声器。
+        // 达成目标：关闭默认设备回退，让错误进入日志并保持虚拟麦克风静音。
+        var result = audioEngine.Play($"event:{callback}", Path.Combine(audioDirectory, audioName), volume, outputDevice, allowFallback: false);
         if (result.UsedFallback) Console.WriteLine($"输出设备不可用，已回退到默认设备：{result.DeviceName}");
         Console.WriteLine($"{audioName} 已使用 {volume}% 音量播放");
     }

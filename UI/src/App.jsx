@@ -6,6 +6,9 @@ const defaultSettings = {
   LaunchAtStartup: true,
   Theme: 'dark',
   DefaultVolume: 68,
+  // 修改原因：虚拟麦克风需要明确知道真人声来自哪个录音端点。
+  // 达成目标：默认跟随 Windows 通信麦克风，同时允许用户固定选择真实设备。
+  InputDevice: 'default',
   // 修改原因：默认扬声器不能被误认为虚拟麦克风输出端。
   // 达成目标：要求用户明确选择虚拟输出设备，同时让音频池仍默认在本地扬声器/耳机预听。
   OutputDevice: '',
@@ -99,7 +102,11 @@ export default function App() {
   const [testingAudio, setTestingAudio] = useState(false)
   const [playingAudio, setPlayingAudio] = useState('')
   const [startingAudio, setStartingAudio] = useState('')
+  const [inputDevices, setInputDevices] = useState([])
   const [outputDevices, setOutputDevices] = useState([])
+  // 修改原因：GSI 监听状态不能代表真实麦克风直通是否正常。
+  // 达成目标：独立展示虚拟麦克风的启动、运行、停止和错误状态。
+  const [virtualMicrophoneState, setVirtualMicrophoneState] = useState({ state: 'stopped' })
   const [settings, setSettings] = useState(defaultSettings)
   const [isMaximized, setIsMaximized] = useState(false)
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(false)
@@ -173,8 +180,20 @@ export default function App() {
     try { setOutputDevices(await window.triggerPad?.listOutputDevices?.() || []) }
     catch (error) { addLog('ERROR', `读取音频输出设备失败：${error.message}`) }
   }
+  // 修改原因：设置页需要从 Windows 录音端点中选择真实麦克风，而不是复用播放设备列表。
+  // 达成目标：独立加载录音设备，并保留默认通信麦克风的标识。
+  const loadInputDevices = async () => {
+    try { setInputDevices(await window.triggerPad?.listInputDevices?.() || []) }
+    catch (error) { addLog('ERROR', `读取真实麦克风失败：${error.message}`) }
+  }
 
-  useEffect(() => { loadEvents(); loadAudio(); loadOutputDevices() }, [])
+  useEffect(() => {
+    loadEvents()
+    loadAudio()
+    loadInputDevices()
+    loadOutputDevices()
+    window.triggerPad?.getVirtualMicrophoneStatus?.().then(state => state && setVirtualMicrophoneState(state))
+  }, [])
   useEffect(() => {
     const removeLogListener = window.triggerPad?.onServerLog(entry => addLog(entry.level, entry.message))
     const removeStatusListener = window.triggerPad?.onServerStatus(status => setRunning(status.running))
@@ -192,14 +211,22 @@ export default function App() {
         }
       }
     })
-    return () => { removeLogListener?.(); removeStatusListener?.(); removeAudioListener?.() }
+    // 修改原因：设备切换和异常来自 Audio Host，不能依赖短音效事件推断。
+    // 达成目标：实时更新虚拟麦克风状态，并把错误写入现有诊断日志。
+    const removeVirtualMicrophoneListener = window.triggerPad?.onVirtualMicrophoneState?.(state => {
+      setVirtualMicrophoneState(state || { state: 'stopped' })
+      if (state?.state === 'error') addLog('ERROR', `虚拟麦克风：${state.message || '未知错误'}`)
+    })
+    return () => { removeLogListener?.(); removeStatusListener?.(); removeAudioListener?.(); removeVirtualMicrophoneListener?.() }
   }, [])
   useEffect(() => {
-    const refreshDevices = () => loadOutputDevices()
+    // 修改原因：USB 麦克风和虚拟音频端点都可能在窗口失焦期间发生热插拔。
+    // 达成目标：窗口重新获得焦点时同时刷新录音与播放设备列表。
+    const refreshDevices = () => { loadInputDevices(); loadOutputDevices() }
     window.addEventListener('focus', refreshDevices)
     return () => window.removeEventListener('focus', refreshDevices)
   }, [])
-  useEffect(() => { if (tab === 'settings') loadOutputDevices() }, [tab])
+  useEffect(() => { if (tab === 'settings') { loadInputDevices(); loadOutputDevices() } }, [tab])
   useEffect(() => {
     let mounted = true
     window.triggerPad?.isMaximizedWindow?.().then(value => { if (mounted) setIsMaximized(Boolean(value)) })
@@ -228,8 +255,19 @@ export default function App() {
   // 修改原因：事件详情测试必须只走虚拟麦克风，不能在未配置时回退到本地扬声器。
   // 达成目标：仅在用户已选择虚拟输出端时允许“测试给队友听”。
   const hasVirtualMicrophoneOutput = Boolean(settings.OutputDevice && settings.OutputDevice !== 'default')
+  // 修改原因：按钮需要使用更简洁、通用的界面文案。
+  // 达成目标：将事件详情中的队友音频验证入口显示为“播放测试”。
+  const eventTestButtonLabel = '播放测试'
   const scrollClass = settings.SmoothScroll ? ' smooth-scroll' : ''
   const effectiveEventVolume = useCustomVolume ? volume : clampVolume(settings.DefaultVolume)
+  // 修改原因：用户需要区分“事件监听已启动”和“虚拟麦克风人声直通正常”。
+  // 达成目标：把底层状态转换为简短、稳定的中文界面文案。
+  const virtualMicrophoneStatusText = {
+    running: '已连接',
+    starting: '切换中',
+    error: '异常',
+    stopped: settings.OutputDevice ? '已停止' : '未配置',
+  }[virtualMicrophoneState.state] || '未知'
   useSmoothWheel(settings.SmoothScroll !== false)
 
   useEffect(() => {
@@ -438,21 +476,21 @@ export default function App() {
     <main className="workspace">
       {tab === 'events' && <>
         <div className="event-sidebar"><aside className="event-queue panel"><PanelHead title="可用触发事件" action="刷新" onAction={() => loadEvents(true)} /><div className={`event-list${scrollClass}`}>{events.map(event => <div className={`event-row ${event.callback === selected ? 'selected' : ''} ${event.Enabled !== true ? 'disabled' : ''}`} role="button" tabIndex="0" aria-pressed={event.callback === selected} key={event.callback} onClick={() => chooseEvent(event.callback)} onKeyDown={keyEvent => { if (keyEvent.target === keyEvent.currentTarget && (keyEvent.key === 'Enter' || keyEvent.key === ' ')) { keyEvent.preventDefault(); chooseEvent(event.callback) } }}><input className="native-check event-check" type="checkbox" checked={event.Enabled === true} onChange={changeEvent => toggleEventEnabled(event.callback, changeEvent.target.checked)} onClick={clickEvent => clickEvent.stopPropagation()} aria-label={`${event.Trigger || event.callback} 启用`} /><span className="event-copy"><strong>{event.Trigger || event.callback}</strong><small>{event.callback}</small></span><span className={`event-status ${event.Enabled !== true ? 'disabled-status' : (event.AudioName ? 'bound' : 'unbound')}`}>{event.Enabled !== true ? '已禁用' : (event.AudioName ? '已启用' : '未绑定')}</span></div>)}{!events.length && <p className="empty-state">尚未从 config.json 读取到事件</p>}</div><div className="queue-footer"><span>{events.length} 个事件</span><span className="hint">点击事件查看详情</span></div></aside><div className="sidebar-start"><StartControl running={running} onToggle={toggleRunning} /></div></div>
-        <section className="event-details panel"><PanelHead title="事件详情" />{selectedEvent ? <div className={`detail-body${scrollClass}`}><div className="detail-summary"><span>事件名称</span><strong>{selectedEvent.Trigger || selectedEvent.callback}</strong><code>{selectedEvent.callback}</code></div><div className="condition-row"><span>触发条件</span><p>{selectedEvent.Condition || '未设置条件说明'}</p></div><div className="form-list compact-form"><Field label="绑定音频"><select value={availableAudio.some(item => item.fileName === audioSelection) ? audioSelection : ''} onChange={event => setAudioSelection(event.target.value)}><option value="">未选择音频</option>{availableAudio.map(item => <option key={item.fileName} value={item.fileName}>{item.fileName}</option>)}</select></Field><Field label={<span className="event-volume-label"><input className="native-check" type="checkbox" checked={useCustomVolume} onChange={event => toggleCustomVolume(event.target.checked)} aria-label="单独使用事件触发音量" /><span>触发音量 · {effectiveEventVolume}%</span></span>}><input type="range" min="0" max="100" value={effectiveEventVolume} disabled={!useCustomVolume} onChange={event => setVolume(clampVolume(event.target.value))} onPointerUp={commitEventVolume} onKeyUp={commitEventVolume} onBlur={commitEventVolume} /></Field><div className="detail-actions"><button className="secondary" title={hasVirtualMicrophoneOutput ? '通过虚拟麦克风播放，供队友听到' : '请先在播放设置中选择虚拟麦克风输出设备'} disabled={!audioSelection || testingAudio || !hasVirtualMicrophoneOutput} onClick={testAudio}>测试给队友听</button><button className="primary bind" disabled={!canSaveBinding} onClick={bindAudio}>保存绑定</button></div></div></div> : <div className="empty-detail"><span>⌁</span><strong>选择左侧事件</strong><p>从事件队列中选择一项以查看详情</p></div>}</section>
+        <section className="event-details panel"><PanelHead title="事件详情" />{selectedEvent ? <div className={`detail-body${scrollClass}`}><div className="detail-summary"><span>事件名称</span><strong>{selectedEvent.Trigger || selectedEvent.callback}</strong><code>{selectedEvent.callback}</code></div><div className="condition-row"><span>触发条件</span><p>{selectedEvent.Condition || '未设置条件说明'}</p></div><div className="form-list compact-form"><Field label="绑定音频"><select value={availableAudio.some(item => item.fileName === audioSelection) ? audioSelection : ''} onChange={event => setAudioSelection(event.target.value)}><option value="">未选择音频</option>{availableAudio.map(item => <option key={item.fileName} value={item.fileName}>{item.fileName}</option>)}</select></Field><Field label={<span className="event-volume-label"><input className="native-check" type="checkbox" checked={useCustomVolume} onChange={event => toggleCustomVolume(event.target.checked)} aria-label="单独使用事件触发音量" /><span>触发音量 · {effectiveEventVolume}%</span></span>}><input type="range" min="0" max="100" value={effectiveEventVolume} disabled={!useCustomVolume} onChange={event => setVolume(clampVolume(event.target.value))} onPointerUp={commitEventVolume} onKeyUp={commitEventVolume} onBlur={commitEventVolume} /></Field><div className="detail-actions"><button className="secondary" title={hasVirtualMicrophoneOutput ? '通过虚拟麦克风播放，供队友听到' : '请先在播放设置中选择虚拟麦克风输出设备'} disabled={!audioSelection || testingAudio || !hasVirtualMicrophoneOutput} onClick={testAudio}>{eventTestButtonLabel}</button><button className="primary bind" disabled={!canSaveBinding} onClick={bindAudio}>保存绑定</button></div></div></div> : <div className="empty-detail"><span>⌁</span><strong>选择左侧事件</strong><p>从事件队列中选择一项以查看详情</p></div>}</section>
         <aside className="audio-pool panel"><PanelHead title="音频池" /><div className="audio-pool-meta"><span>本地音频文件</span><strong>{audio.length}</strong></div><div className={`audio-list${scrollClass}`}>{audio.map(item => { const isPlaying = playingAudio === item.fileName || startingAudio === item.fileName; return <div className={`audio-item ${item.fileName === audioSelection ? 'selected' : ''} ${audioEnabled[item.fileName] === false ? 'disabled' : ''}`} key={item.fileName} onClick={() => { if (audioEnabled[item.fileName] !== false && editingAudio !== item.fileName) setAudioSelection(item.fileName) }}><input className="native-check audio-check" type="checkbox" checked={audioEnabled[item.fileName] !== false} onChange={event => { const enabled = event.target.checked; setAudioEnabled(current => ({ ...current, [item.fileName]: enabled })); if (!enabled && audioSelection === item.fileName) setAudioSelection('') }} onClick={event => event.stopPropagation()} aria-label={`${item.fileName} 可用于绑定`} />{editingAudio === item.fileName ? <form className="audio-rename-form" onSubmit={submitRenameAudio} onClick={event => event.stopPropagation()}><input className="audio-rename-input" value={renameValue} autoFocus disabled={renamingAudio} onChange={event => setRenameValue(event.target.value)} onBlur={() => { if (!renameCancelled.current) saveRenameAudio() }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); void saveRenameAudio() } if (event.key === 'Escape') { event.preventDefault(); cancelRenameAudio() } }} onClick={event => event.stopPropagation()} aria-label="重命名音频文件" /></form> : <span title={item.fileName}>{item.fileName}</span>}<div className="audio-item-actions" onClick={event => event.stopPropagation()}><button type="button" className={`audio-action ${isPlaying ? 'audio-pause' : 'audio-play'}`} title={isPlaying ? '停止播放' : '播放音频'} aria-label={isPlaying ? '停止播放' : '播放音频'} onClick={() => playAudioFile(item.fileName)} /><button type="button" className="audio-action audio-rename" title="重命名音频" aria-label="重命名音频" disabled={renamingAudio} onClick={() => beginRenameAudio(item.fileName)} /><button type="button" className="audio-action audio-delete" title="移除音频" aria-label="移除音频" disabled={renamingAudio} onClick={() => removeSound(item.fileName)} /></div></div> })}{!audio.length && <p className="empty-state">还没有音频文件</p>}</div><div className="audio-actions"><button onClick={importAudio}>导入音频</button><button onClick={clearAudio}>清空</button></div></aside>
       </>}
       {tab === 'logs' && <div className="wide-view"><VirtualLogList logs={logs} pendingCount={pendingCount} isFollowing={isFollowing} onFreeze={freezeLogs} onShowLatest={showLatestLogs} onClear={clearLogs} scrollClass={scrollClass} /></div>}
       {tab === 'tools' && <div className="wide-view"><Tools scrollClass={scrollClass} onAudioPoolChanged={loadAudio} onLog={addLog} onToast={showToast} /></div>}
-      {tab === 'settings' && <div className="wide-view"><Settings settings={settings} outputDevices={outputDevices} onUpdate={updateSettings} /></div>}
+      {tab === 'settings' && <div className="wide-view"><Settings settings={settings} inputDevices={inputDevices} outputDevices={outputDevices} virtualMicrophoneState={virtualMicrophoneState} onUpdate={updateSettings} /></div>}
     </main>
-    <footer className={`app-footer ${tab === 'events' ? 'events-footer' : ''}`}>{tab === 'logs' && <StartControl running={running} onToggle={toggleRunning} />}<div className="status-strip"><Metric label="连接状态" value={running ? '已连接' : '未连接'} good={running} /><Metric label="事件源" value="CS2 GSI" /></div></footer>
+    <footer className={`app-footer ${tab === 'events' ? 'events-footer' : ''}`}>{tab === 'logs' && <StartControl running={running} onToggle={toggleRunning} />}<div className="status-strip"><Metric label="连接状态" value={running ? '已连接' : '未连接'} good={running} /><Metric label="虚拟麦克风" value={virtualMicrophoneStatusText} good={virtualMicrophoneState.state === 'running'} /><Metric label="事件源" value="CS2 GSI" /></div></footer>
     <ToastStack toasts={toasts} onAutoClose={beginToastClose} onRemove={removeToast} />
   </div>
 }
 
 function Metric({ label, value, good }) { return <div className="metric"><span>{label}</span><strong className={good ? 'good' : ''}>{value}</strong></div> }
 function StartControl({ running, onToggle }) { return <div className="start-block"><div className="listen-row"><span className="start-label">自动监听事件</span><span className={running ? 'signal live' : 'signal'}>{running ? '运行中' : '待启动'}</span></div><button className={running ? 'primary running' : 'primary'} onClick={onToggle}>{running ? '停止软件' : '启动软件'}</button></div> }
-function Settings({ settings, outputDevices, onUpdate }) {
+function Settings({ settings, inputDevices, outputDevices, virtualMicrophoneState, onUpdate }) {
   const [activeSection, setActiveSection] = useState('interface')
   const [defaultVolumeDraft, setDefaultVolumeDraft] = useState(clampVolume(settings.DefaultVolume))
   const committedDefaultVolume = useRef(clampVolume(settings.DefaultVolume))
@@ -464,6 +502,9 @@ function Settings({ settings, outputDevices, onUpdate }) {
     { id: 'help', label: '帮助' }
   ]
   const smooth = settings.SmoothScroll !== false
+  // 修改原因：固定麦克风断开时必须保留原选项并明确提示，而默认模式始终有效。
+  // 达成目标：避免热插拔后选择框静默跳到其他真实麦克风。
+  const selectedInputDeviceAvailable = settings.InputDevice === 'default' || inputDevices.some(device => device.id === settings.InputDevice)
   // 修改原因：虚拟输出与本地预听输出的断开提示语义不同。
   // 达成目标：分别校验两类设备，并引导用户只为事件链路选择虚拟输出端。
   const selectedVirtualDeviceAvailable = !settings.OutputDevice || outputDevices.some(device => device.id === settings.OutputDevice)
@@ -510,7 +551,7 @@ function Settings({ settings, outputDevices, onUpdate }) {
       </section>
       <section id="playback" className="settings-section panel" ref={node => { sectionRefs.current.playback = node }}>
         <PanelHead title="播放设置" />
-        <div className="form-list settings-form-list"><Field label={`默认触发音量 · ${defaultVolumeDraft}%`}><input type="range" min="0" max="100" value={defaultVolumeDraft} onChange={event => setDefaultVolumeDraft(clampVolume(event.target.value))} onPointerUp={commitDefaultVolume} onKeyUp={commitDefaultVolume} onBlur={commitDefaultVolume} /></Field><Field label="虚拟麦克风输出设备"><select value={settings.OutputDevice} onChange={event => onUpdate({ OutputDevice: event.target.value })}><option value="">请选择虚拟麦克风输出设备</option>{!selectedVirtualDeviceAvailable && <option value={settings.OutputDevice}>设备不可用（请重新选择）</option>}{outputDevices.map(device => <option key={device.id} value={device.id}>{device.name}</option>)}</select></Field><Field label="本地预听输出设备"><select value={settings.LocalPreviewOutputDevice} onChange={event => onUpdate({ LocalPreviewOutputDevice: event.target.value })}><option value="default">系统默认扬声器/耳机</option>{!selectedPreviewDeviceAvailable && <option value={settings.LocalPreviewOutputDevice}>设备不可用（播放时使用默认设备）</option>}{outputDevices.map(device => <option key={device.id} value={device.id}>{device.name}{device.isDefault ? '（系统默认）' : ''}</option>)}</select></Field></div>
+        <div className="form-list settings-form-list"><Field label={`默认触发音量 · ${defaultVolumeDraft}%`}><input type="range" min="0" max="100" value={defaultVolumeDraft} onChange={event => setDefaultVolumeDraft(clampVolume(event.target.value))} onPointerUp={commitDefaultVolume} onKeyUp={commitDefaultVolume} onBlur={commitDefaultVolume} /></Field><Field label={`真实麦克风 · ${virtualMicrophoneState.state === 'running' ? '直通中' : '未直通'}`}><select value={settings.InputDevice} onChange={event => onUpdate({ InputDevice: event.target.value })}><option value="default">跟随 Windows 默认通信麦克风</option>{!selectedInputDeviceAvailable && <option value={settings.InputDevice}>设备不可用（等待恢复或重新选择）</option>}{inputDevices.map(device => <option key={device.id} value={device.id}>{device.name}{device.isDefault ? '（系统默认）' : ''}</option>)}</select></Field><Field label="虚拟麦克风输出设备"><select value={settings.OutputDevice} onChange={event => onUpdate({ OutputDevice: event.target.value })}><option value="">请选择虚拟麦克风输出设备</option>{!selectedVirtualDeviceAvailable && <option value={settings.OutputDevice}>设备不可用（请重新选择）</option>}{outputDevices.map(device => <option key={device.id} value={device.id}>{device.name}{device.isTriggerPadVirtualInput ? '（TriggerPad 内置）' : ''}</option>)}</select></Field><Field label="本地预听输出设备"><select value={settings.LocalPreviewOutputDevice} onChange={event => onUpdate({ LocalPreviewOutputDevice: event.target.value })}><option value="default">系统默认扬声器/耳机</option>{!selectedPreviewDeviceAvailable && <option value={settings.LocalPreviewOutputDevice}>设备不可用（播放时使用默认设备）</option>}{outputDevices.map(device => <option key={device.id} value={device.id}>{device.name}{device.isDefault ? '（系统默认）' : ''}</option>)}</select></Field></div>
       </section>
       <section id="help" className="settings-section panel" ref={node => { sectionRefs.current.help = node }}>
         <PanelHead title="帮助" />
