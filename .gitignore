@@ -4,6 +4,10 @@ UI/dist/
 UI/.vite/
 .worktrees/
 
+# Local runtime data
+/config.json
+/audio/
+
 # .NET build output
 Server/bin/
 Server/obj/
