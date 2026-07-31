@@ -2,6 +2,7 @@
 UI/node_modules/
 UI/dist/
 UI/.vite/
+.worktrees/
 
 # .NET build output
 Server/bin/

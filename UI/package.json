@@ -13,9 +13,11 @@
     "start": "electron .",
     "prepare-server": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-server.ps1",
     "package": "npm run prepare-server && npm run build && set ELECTRON_BUILDER_CACHE=%TEMP%\\electron-builder-cache && electron-builder --win nsis",
-    "verify-release": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-release.ps1"
+    "verify-release": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-release.ps1",
+    "verify-logs": "node scripts/verify-log-performance.cjs"
   },
   "dependencies": {
+    "@tanstack/react-virtual": "3.14.9",
     "@vitejs/plugin-react": "latest",
     "vite": "latest",
     "react": "latest",
