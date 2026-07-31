@@ -3,7 +3,16 @@ const { execFile, execFileSync, spawn } = require('child_process')
 const fs = require('fs/promises')
 const path = require('path')
 const { initializePackagedRuntimeData } = require('./runtime-data.cjs')
+const { createMutationQueue, writeJsonAtomically } = require('./serialized-json-store.cjs')
 const { virtualAudioContract, findTriggerPadVirtualInput } = require('./virtual-audio-contract.cjs')
+const {
+  NORMALIZED_WEIGHT_MODE,
+  PERCENTAGE_TOTAL_MODE,
+  convertBindingsForMode,
+  normalizeProbabilityMode,
+  readAudioBindings,
+  validateAudioBindings,
+} = require('./event-audio-bindings.cjs')
 
 const developmentRoot = path.join(__dirname, '..', '..')
 let configPath
@@ -21,30 +30,53 @@ const converterExtensions = new Set(['.wav', '.mp3', '.m4a'])
 const fallbackAccentColor = '#3d82f5'
 // 修改原因：真实麦克风、虚拟输出和本地预听属于三条不同的设备选择。
 // 达成目标：分别持久化三类端点，避免人声来源或本地预听被错误路由。
-const settingKeys = new Set(['LaunchAtStartup', 'Theme', 'DefaultVolume', 'InputDevice', 'OutputDevice', 'LocalPreviewOutputDevice', 'SmoothScroll'])
-const eventStateKeys = new Set(['AudioName', 'Enabled', 'UseCustomVolume', 'TriggerVolume'])
+const settingKeys = new Set(['LaunchAtStartup', 'Theme', 'DefaultVolume', 'InputDevice', 'OutputDevice', 'LocalPreviewOutputDevice', 'SmoothScroll', 'ProbabilityCalculationMode'])
+const eventStateKeys = new Set(['AudioName', 'AudioBindings', 'Enabled', 'UseCustomVolume', 'TriggerVolume'])
+const serializeEventStateMutation = createMutationQueue()
+const serializeConfigMutation = createMutationQueue()
 const readBaseConfig = async () => JSON.parse(await fs.readFile(configPath, 'utf8'))
 async function readEventState() {
   try {
     const state = JSON.parse(await fs.readFile(eventStatePath, 'utf8'))
-    if (!state || typeof state !== 'object' || !state.events || typeof state.events !== 'object' || Array.isArray(state.events)) return { version: 1, events: {} }
+    if (!state || typeof state !== 'object' || !state.events || typeof state.events !== 'object' || Array.isArray(state.events)) return { version: 2, events: {} }
     return state
   } catch (error) {
     if (error?.code !== 'ENOENT') sendServerLog('WARN', `Unable to read saved event state: ${error.message}`)
-    return { version: 1, events: {} }
+    return { version: 2, events: {} }
   }
 }
 async function writeEventState(state) {
-  await fs.mkdir(path.dirname(eventStatePath), { recursive: true })
-  await fs.writeFile(eventStatePath, `${JSON.stringify({ version: 1, events: state.events || {} }, null, 2)}\n`, 'utf8')
+  await writeJsonAtomically(eventStatePath, { version: 2, events: state.events || {} })
+}
+async function mutateEventState(mutator) {
+  return serializeEventStateMutation(async () => {
+    // 修改原因：多个 IPC 保存此前会各自读取旧状态，最后完成的写入可能覆盖其他修改。
+    // 达成目的：把事件状态的读取、修改和原子写入放进同一串行临界区。
+    const state = await readEventState()
+    state.events = state.events || {}
+    const result = await mutator(state)
+    await writeEventState(state)
+    return result
+  })
+}
+async function mutateBaseConfig(mutator) {
+  return serializeConfigMutation(async () => {
+    const config = await readBaseConfig()
+    const result = await mutator(config)
+    await writeJsonAtomically(configPath, config)
+    return result
+  })
 }
 function extractEventState(config) {
   const events = {}
   for (const [callback, value] of Object.entries(config || {})) {
     if (callback === 'Settings' || !value || typeof value !== 'object') continue
-    events[callback] = Object.fromEntries(Object.entries(value).filter(([key]) => eventStateKeys.has(key)))
+    const saved = Object.fromEntries(Object.entries(value).filter(([key]) => eventStateKeys.has(key) && key !== 'AudioName'))
+    // 旧版只保存 AudioName；初始化状态文件时立即转换为新的数组结构。
+    saved.AudioBindings = readAudioBindings(value)
+    events[callback] = saved
   }
-  return { version: 1, events }
+  return { version: 2, events }
 }
 async function initializeEventState() {
   try { await fs.access(eventStatePath) } catch (error) {
@@ -61,19 +93,29 @@ async function readConfig() {
       if (eventStateKeys.has(key)) config[callback][key] = value
     }
   }
+  for (const [callback, value] of Object.entries(config)) {
+    if (callback === 'Settings' || !value || typeof value !== 'object') continue
+    // 渲染层始终接收 AudioBindings，旧 AudioName 仅作为兼容输入。
+    value.AudioBindings = readAudioBindings(value)
+  }
+  config.Settings = config.Settings || {}
+  config.Settings.ProbabilityCalculationMode = normalizeProbabilityMode(config.Settings.ProbabilityCalculationMode)
   return config
 }
 async function updateSavedEventState(callback, changes) {
   const config = await readBaseConfig()
   if (!config[callback] || typeof config[callback] !== 'object') throw new Error(`Unknown event callback: ${callback}`)
-  const state = await readEventState()
-  state.events = state.events || {}
-  state.events[callback] = state.events[callback] && typeof state.events[callback] === 'object' ? state.events[callback] : {}
-  for (const [key, value] of Object.entries(changes || {})) {
-    if (eventStateKeys.has(key)) state.events[callback][key] = value
-  }
-  await writeEventState(state)
-  return { ...config[callback], ...state.events[callback] }
+  return mutateEventState(async state => {
+    state.events[callback] = state.events[callback] && typeof state.events[callback] === 'object' ? state.events[callback] : {}
+    for (const [key, value] of Object.entries(changes || {})) {
+      if (eventStateKeys.has(key)) state.events[callback][key] = value
+    }
+    if (Object.prototype.hasOwnProperty.call(changes || {}, 'AudioBindings')) {
+      // 新数组写入成功后移除事件状态中的旧字段，避免后续维护出现两个真相来源。
+      delete state.events[callback].AudioName
+    }
+    return { ...config[callback], ...state.events[callback] }
+  })
 }
 const isAudioFile = fileName => audioExtensions.has(path.extname(fileName).toLowerCase())
 const isSafeAudioFileName = fileName => typeof fileName === 'string' && fileName.length > 0 && path.basename(fileName) === fileName && isAudioFile(fileName) && !/[<>:"/\\|?*\u0000-\u001f]/.test(fileName) && !/[. ]$/.test(fileName)
@@ -267,9 +309,16 @@ async function syncVirtualMicrophoneFromConfig() {
     : (integratedOutput?.Id || configuredOutputDevice)
 
   if (integratedOutput && outputDevice === integratedOutput.Id && configuredOutputDevice !== integratedOutput.Id) {
-    config.Settings = { ...settings, OutputDevice: integratedOutput.Id }
-    await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
-    sendServerLog('INFO', `已自动连接 ${virtualAudioContract.renderEndpointName}。`)
+    const updated = await mutateBaseConfig(async latestConfig => {
+      const latestSettings = latestConfig.Settings || {}
+      const latestOutputDevice = typeof latestSettings.OutputDevice === 'string' ? latestSettings.OutputDevice : ''
+      // 修改原因：设备枚举期间用户可能已经保存了新的人工选择，旧快照不能覆盖新设置。
+      // 达成目的：仅当输出设备仍是本次枚举使用的旧值时，才自动写入内置端点。
+      if (latestOutputDevice !== configuredOutputDevice) return false
+      latestConfig.Settings = { ...latestSettings, OutputDevice: integratedOutput.Id }
+      return true
+    })
+    if (updated) sendServerLog('INFO', `已自动连接 ${virtualAudioContract.renderEndpointName}。`)
   }
 
   const result = !outputDevice || outputDevice === 'default'
@@ -479,8 +528,11 @@ async function convertQueuedAudio(targetFormat) {
 }
 
 ipcMain.handle('config:read', () => readConfig())
-ipcMain.handle('config:bind-audio', async (_event, { callback, audioName }) => {
-  await updateSavedEventState(callback, { AudioName: audioName })
+ipcMain.handle('config:bind-audio', async (_event, { callback, bindings }) => {
+  const config = await readBaseConfig()
+  const mode = normalizeProbabilityMode(config.Settings?.ProbabilityCalculationMode)
+  const normalized = validateAudioBindings(bindings, mode, isSafeAudioFileName)
+  await updateSavedEventState(callback, { AudioBindings: normalized })
   return readConfig()
 })
 ipcMain.handle('config:set-event-enabled', async (_event, { callback, enabled }) => {
@@ -497,12 +549,39 @@ ipcMain.handle('config:update-event-audio', async (_event, { callback, changes }
   return updateSavedEventState(callback, normalized)
 })
 ipcMain.handle('settings:update', async (_event, changes) => {
-  const config = await readBaseConfig()
-  config.Settings = config.Settings || {}
-  for (const [key, value] of Object.entries(changes || {})) {
-    if (settingKeys.has(key)) config.Settings[key] = value
-  }
-  await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
+  const savedSettings = await mutateBaseConfig(async config => {
+    config.Settings = config.Settings || {}
+    if (Object.prototype.hasOwnProperty.call(changes || {}, 'ProbabilityCalculationMode')) {
+      const requestedMode = changes.ProbabilityCalculationMode
+      if (requestedMode !== NORMALIZED_WEIGHT_MODE && requestedMode !== PERCENTAGE_TOTAL_MODE) {
+        throw new Error('Invalid probability calculation mode')
+      }
+
+      const previousMode = normalizeProbabilityMode(config.Settings.ProbabilityCalculationMode)
+      if (requestedMode !== previousMode) {
+        await mutateEventState(async state => {
+          for (const [callback, baseEvent] of Object.entries(config)) {
+            if (callback === 'Settings' || !baseEvent || typeof baseEvent !== 'object') continue
+            const savedEvent = state.events[callback] && typeof state.events[callback] === 'object'
+              ? state.events[callback]
+              : {}
+            const bindings = readAudioBindings({ ...baseEvent, ...savedEvent })
+            // 修改原因：严格百分比模式不能保存总和超过 100 的概率。
+            // 达成目的：只压缩超额事件，并保留总和不足 100 时原有的静默概率。
+            state.events[callback] = {
+              ...savedEvent,
+              AudioBindings: convertBindingsForMode(bindings, previousMode, requestedMode),
+            }
+            delete state.events[callback].AudioName
+          }
+        })
+      }
+    }
+    for (const [key, value] of Object.entries(changes || {})) {
+      if (settingKeys.has(key)) config.Settings[key] = value
+    }
+    return { ...config.Settings }
+  })
   // 修改原因：真实麦克风或虚拟输出端变化后，旧 WASAPI 流仍绑定原设备。
   // 达成目标：保存设置后立即切换直通链路，不要求用户重启 TriggerPad。
   if (Object.prototype.hasOwnProperty.call(changes || {}, 'InputDevice') || Object.prototype.hasOwnProperty.call(changes || {}, 'OutputDevice')) {
@@ -512,7 +591,7 @@ ipcMain.handle('settings:update', async (_event, changes) => {
       sendServerLog('ERROR', `切换虚拟麦克风失败：${error.message}`)
     }
   }
-  return config.Settings
+  return savedSettings
 })
 ipcMain.handle('audio:list', () => listAudio())
 // 修改原因：设置页此前只能枚举渲染端点，无法选择真实麦克风。
@@ -589,15 +668,15 @@ ipcMain.handle('audio:rename', async (_event, { oldFileName, newFileName }) => {
   }
   await stopPreviewChannelsForFile(oldFileName)
   await fs.rename(oldPath, newPath)
-  const state = await readEventState()
-  let changed = false
-  for (const value of Object.values(state.events || {})) {
-    if (value && typeof value === 'object' && value.AudioName === oldFileName) {
-      value.AudioName = newFileName
-      changed = true
+  await mutateEventState(async state => {
+    for (const value of Object.values(state.events || {})) {
+      if (!value || typeof value !== 'object') continue
+      if (value.AudioName === oldFileName) value.AudioName = newFileName
+      if (!Array.isArray(value.AudioBindings)) continue
+      value.AudioBindings = value.AudioBindings.map(binding =>
+        binding?.AudioName === oldFileName ? { ...binding, AudioName: newFileName } : binding)
     }
-  }
-  if (changed) await writeEventState(state)
+  })
   return { files: await listAudio() }
 })
 ipcMain.handle('audio:remove', async (_event, fileName) => {

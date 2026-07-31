@@ -7,6 +7,8 @@ UI/.vite/
 # .NET build output
 Server/bin/
 Server/obj/
+Server.Tests/bin/
+Server.Tests/obj/
 
 # IDE and local user files
 .idea/

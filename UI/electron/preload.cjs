@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('triggerPad', {
   readConfig: () => ipcRenderer.invoke('config:read'),
-  bindAudio: (callback, audioName) => ipcRenderer.invoke('config:bind-audio', { callback, audioName }),
+  bindAudio: (callback, bindings) => ipcRenderer.invoke('config:bind-audio', { callback, bindings }),
   setEventEnabled: (callback, enabled) => ipcRenderer.invoke('config:set-event-enabled', { callback, enabled }),
   updateEventAudio: (callback, changes) => ipcRenderer.invoke('config:update-event-audio', { callback, changes }),
   updateSettings: changes => ipcRenderer.invoke('settings:update', changes),

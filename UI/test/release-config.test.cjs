@@ -23,6 +23,7 @@ test('发布默认配置存在且所有事件均未绑定音频', () => {
   // 以 AudioName=null 的安全状态发布，首次启动时音频池与绑定关系保持一致。
   const defaultConfigPath = path.join(uiRoot, 'build-resources', 'defaults', 'config.json')
   const defaults = JSON.parse(fs.readFileSync(defaultConfigPath, 'utf8'))
+  assert.equal(defaults.Settings?.ProbabilityCalculationMode, 'normalized-weight', '发布默认概率模式必须为权重自动归一')
 
   for (const [callback, value] of Object.entries(defaults)) {
     if (callback === 'Settings' || !value || typeof value !== 'object') continue
