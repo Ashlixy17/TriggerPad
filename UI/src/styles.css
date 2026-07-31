@@ -371,19 +371,28 @@ body .theme-light .native-check:checked {
 .event-details > .detail-actions { flex: 0 0 auto; margin: 0; padding: 12px 28px 16px; border-top: 1px solid #343a40; background: inherit; }
 
 .binding-editor { display: grid; gap: 8px; min-width: 0; }
-.binding-header, .binding-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 28px; gap: 9px; align-items: center; }
+/* 修改原因：绑定音频列此前比上方触发条件内容列左偏，两个输入框之间也略显拥挤。
+   达成目标：复用详情表单的 90px 标签列和 14px 主间距，并缩短音频框与删除按钮之间的留白，
+   让音频框保持竖直对齐的同时向右获得更多横向空间。 */
+.binding-header, .binding-row { display: grid; grid-template-columns: 90px 14px minmax(0, 1fr) 8px 24px; align-items: center; }
+.binding-header > :nth-child(2), .binding-row > select, .binding-probability { grid-column: 3; }
+.binding-header > :nth-child(3), .binding-remove, .binding-remove-placeholder { grid-column: 5; }
 .binding-header { color: #8d989f; font-size: 11px; }
 .binding-rows { display: grid; gap: 8px; }
-.binding-row { position: relative; padding-bottom: 15px; }
-.binding-row select { width: 100%; min-width: 0; height: 35px; padding: 0 8px; color: #e0e7ea; border: 1px solid #505960; border-radius: 4px; background: #252a2f; outline: none; }
+.binding-row { row-gap: 2px; }
+.binding-row > .number-stepper, .binding-row > select, .binding-row > .binding-remove, .binding-row > .binding-remove-placeholder { grid-row: 1; }
+.binding-row select { width: 100%; min-width: 0; min-height: 0; height: 30px; padding: 0 8px; color: #e0e7ea; border: 1px solid #505960; border-radius: 4px; background: #252a2f; outline: none; font-family: inherit; font-size: 12px; }
 .binding-row select:hover, .binding-row select:focus { border-color: var(--accent-color); }
 .binding-row select:focus { box-shadow: 0 0 0 2px var(--accent-soft); }
-.binding-probability { position: absolute; right: 37px; bottom: 0; color: #758188; font-size: 10px; line-height: 12px; }
+/* 修改原因：实际概率靠右显示时与对应音频的归属不够直观。
+   达成目标：将实际概率放入音频列的第二行，在下拉框正下方居中显示。 */
+.binding-probability { grid-row: 2; justify-self: center; color: #758188; font-size: 10px; line-height: 12px; }
 
-/* 参考 MAA NumericUpDown 的输入加上下步进结构，在 Electron 中实现等价交互。 */
-.number-stepper { display: grid; grid-template-columns: minmax(0, 1fr) 24px; height: 35px; overflow: hidden; border: 1px solid #505960; border-radius: 4px; background: #252a2f; }
+/* 参考 MAA NumericUpDown 的输入加上下步进结构，在 Electron 中实现等价交互。
+   控件高度明确压缩到 30px，并清除继承的最小高度，避免 3px 的轻微变化难以察觉。 */
+.number-stepper { display: grid; grid-template-columns: minmax(0, 1fr) 24px; min-height: 0; height: 30px; overflow: hidden; border: 1px solid #505960; border-radius: 4px; background: #252a2f; }
 .number-stepper:focus-within { border-color: var(--accent-color); box-shadow: 0 0 0 2px var(--accent-soft); }
-.number-stepper input { width: 100%; min-width: 0; height: 33px; padding: 0 4px 0 9px; color: #e0e7ea; border: 0; background: transparent; outline: none; font-size: 12px; appearance: textfield; }
+.number-stepper input { width: 100%; min-width: 0; min-height: 0; height: 28px; padding: 0 4px 0 9px; color: #e0e7ea; border: 0; background: transparent; outline: none; font-size: 12px; appearance: textfield; }
 .number-stepper input::-webkit-inner-spin-button, .number-stepper input::-webkit-outer-spin-button { margin: 0; appearance: none; }
 .stepper-buttons { display: grid; grid-template-rows: 1fr 1fr; border-left: 1px solid #465057; }
 .stepper-buttons button { position: relative; min-width: 0; padding: 0; border: 0; color: #8f9aa0; background: transparent; }
@@ -393,12 +402,16 @@ body .theme-light .native-check:checked {
 .stepper-down::before { transform: translate(-50%, -75%) rotate(225deg); }
 .stepper-buttons button:hover { color: var(--accent-color); background: var(--accent-muted); }
 
-.binding-remove { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 3px; color: #8b969c; background: transparent; font-size: 18px; line-height: 1; }
+.binding-remove { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 3px; color: #8b969c; background: transparent; font-size: 18px; line-height: 1; }
 .binding-remove:hover { color: #ed8f8f; border-color: rgba(237, 143, 143, .45); background: rgba(237, 143, 143, .08); }
-.binding-remove-placeholder { width: 28px; }
-.add-binding { justify-self: start; min-height: 30px; padding: 0 11px; border: 1px solid #505960; border-radius: 4px; color: #c4cdd1; background: #292e33; font-size: 11px; }
+.binding-remove-placeholder { width: 24px; }
+/* 修改原因：新增按钮和概率摘要原先从编辑器左侧起排，与上方两列输入控件缺少视觉归属。
+   达成目标：底部区域只占概率框与音频框两列，并将按钮、合计和不播放信息统一居中。 */
+.binding-footer { display: grid; grid-template-columns: 90px 14px minmax(0, 1fr) 8px 24px; row-gap: 6px; min-width: 0; }
+.binding-footer > * { grid-column: 1 / 4; justify-self: center; }
+.add-binding { min-height: 30px; padding: 0 11px; border: 1px solid #505960; border-radius: 4px; color: #c4cdd1; background: #292e33; font-size: 11px; }
 .add-binding:hover { color: var(--accent-color); border-color: var(--accent-color); background: var(--accent-muted); }
-.binding-summary { display: flex; flex-wrap: wrap; gap: 5px 14px; min-height: 17px; color: #7f8b92; font-size: 10px; }
+.binding-summary { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 14px; min-width: 0; min-height: 17px; color: #7f8b92; font-size: 10px; text-align: center; }
 .binding-summary strong { flex-basis: 100%; color: #e58e8e; font-weight: 500; }
 .binding-summary.invalid { color: #c88989; }
 
