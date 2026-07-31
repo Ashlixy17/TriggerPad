@@ -354,13 +354,15 @@ async function stopPreviewChannelsForFile(fileName) {
 async function initializeRuntimeData() {
   await fs.mkdir(converterInputPath, { recursive: true })
   await fs.mkdir(converterOutputPath, { recursive: true })
-  if (!app.isPackaged) return
-  // 原逻辑会在首次启动时把安装包内 defaults/audio 复制进用户音频池，
-  // 这会让个人音频误打包风险继续传播到运行目录，也与“首次音频池为空”冲突。
-  // 初始化职责现已集中到可测试模块：只复制干净默认配置，并创建空音频目录；
-  // 用户已有配置和已导入音频均不会被升级或重装过程覆盖。
+  // 修改原因：根目录 config.json 已改为不纳入版本控制，但开发模式此前会跳过运行数据初始化，
+  // 导致新拉取仓库后虽然前后端都能构建，Electron 启动时却因找不到 config.json 而失败。
+  // 达成目标：开发模式和打包模式都在缺少配置时复制干净的默认配置，同时只创建空音频目录；
+  // 已存在的用户配置和个人音频不会被覆盖。
+  const runtimeResourcesPath = app.isPackaged
+    ? process.resourcesPath
+    : path.join(developmentRoot, 'UI', 'build-resources')
   await initializePackagedRuntimeData({
-    resourcesPath: process.resourcesPath,
+    resourcesPath: runtimeResourcesPath,
     configPath,
     audioPath
   })
