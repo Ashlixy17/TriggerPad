@@ -3,7 +3,10 @@
     "LaunchAtStartup": false,
     "Theme": "dark",
     "DefaultVolume": 100,
-    "OutputDevice": "default"
+    "ProbabilityCalculationMode": "normalized-weight",
+    "InputDevice": "default",
+    "OutputDevice": "",
+    "LocalPreviewOutputDevice": "default"
   },
   "PlayerDied": {
     "Trigger": "玩家死亡",

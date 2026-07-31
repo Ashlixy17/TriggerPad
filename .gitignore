@@ -4,9 +4,15 @@ UI/dist/
 UI/.vite/
 .worktrees/
 
+# Local runtime data
+/config.json
+/audio/
+
 # .NET build output
 Server/bin/
 Server/obj/
+Server.Tests/bin/
+Server.Tests/obj/
 
 # IDE and local user files
 .idea/
@@ -18,6 +24,11 @@ Server/obj/
 Thumbs.db
 .DS_Store
 /Release
+# 修改原因：WDK 会在驱动源码目录内生成体积较大的中间文件、测试证书和签名产物。
+# 达成目标：只提交可复现的驱动源码与安装契约，避免把本机生成物和开发证书上传到仓库。
+/Driver/**/x64/
+/Driver/**/ARM64/
+/Driver/**/*.user
 /UI/build-resources/*
 !/UI/build-resources/
 !/UI/build-resources/TriggerPad.ico

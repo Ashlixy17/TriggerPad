@@ -56,7 +56,7 @@ internal sealed class AudioEngine : IDisposable
             .ToArray();
     }
 
-    public AudioPlayResult Play(string channel, string filePath, int volume, string? outputDeviceId)
+    public AudioPlayResult Play(string channel, string filePath, int volume, string? outputDeviceId, bool allowFallback = true)
     {
         if (string.IsNullOrWhiteSpace(channel)) throw new ArgumentException("Playback channel is required.", nameof(channel));
         if (!File.Exists(filePath)) throw new FileNotFoundException("Audio file does not exist.", filePath);
@@ -78,11 +78,19 @@ internal sealed class AudioEngine : IDisposable
                     device = enumerator.GetDevice(outputDeviceId);
                     if (device.State != DeviceState.Active) throw new InvalidOperationException("Selected audio device is not active.");
                 }
-                catch
+                catch when (allowFallback)
                 {
                     device?.Dispose();
                     device = null;
                     usedFallback = true;
+                }
+                catch (Exception error)
+                {
+                    // 修改原因：事件音效若回退到默认扬声器，队友听不到且可能在本地产生意外声音。
+                    // 达成目标：虚拟麦克风链路采用严格路由，目标端点失效时明确报错并保持静音。
+                    device?.Dispose();
+                    device = null;
+                    throw new InvalidOperationException("选择的虚拟麦克风输出设备不可用。", error);
                 }
             }
 

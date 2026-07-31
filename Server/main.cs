@@ -51,7 +51,8 @@ void PlayConfiguredEvent(string callback)
             try
             {
                 var savedState = JObject.Parse(File.ReadAllText(eventStatePath));
-                if (savedState["events"]?[callback] is JObject savedEvent) eventConfig.Merge(savedEvent);
+                if (savedState["events"]?[callback] is JObject savedEvent)
+                    EventConfigurationMerger.MergeSavedState(eventConfig, savedEvent);
             }
             catch (Exception error)
             {
@@ -61,17 +62,48 @@ void PlayConfiguredEvent(string callback)
         }
         if (eventConfig is null || eventConfig["Enabled"]?.Value<bool>() != true) return;
 
-        var audioName = eventConfig["AudioName"]?.Value<string>();
-        if (string.IsNullOrWhiteSpace(audioName)) return;
-
         var settings = config["Settings"] as JObject;
+        var bindings = EventAudioSelector.ReadBindings(eventConfig);
+        if (bindings.Count == 0) return;
+        var calculationMode = settings?["ProbabilityCalculationMode"]?.Value<string>()
+            ?? EventAudioSelector.NormalizedWeightMode;
+        var selectedBinding = EventAudioSelector.Select(bindings, calculationMode, Random.Shared.NextDouble());
+        if (selectedBinding is null)
+        {
+            Console.WriteLine($"事件 {callback} 本次概率未命中音频。");
+            return;
+        }
+
+        var audioName = selectedBinding.AudioName;
+        if (Path.GetFileName(audioName) != audioName)
+        {
+            Console.Error.WriteLine($"事件 {callback} 的音频文件名无效，已跳过播放：{audioName}");
+            return;
+        }
+        var audioPath = Path.Combine(audioDirectory, audioName);
+        if (!File.Exists(audioPath))
+        {
+            // 缺失文件仍占用原概率区间，命中后保持静默，不能把概率转移给其他音频。
+            Console.Error.WriteLine($"事件 {callback} 命中的音频不存在，已按静默处理：{audioName}");
+            return;
+        }
+
         var defaultVolume = Math.Clamp(settings?["DefaultVolume"]?.Value<int>() ?? 100, 0, 100);
         var useCustomVolume = eventConfig["UseCustomVolume"]?.Value<bool>() == true;
         var volume = useCustomVolume
             ? Math.Clamp(eventConfig["TriggerVolume"]?.Value<int>() ?? defaultVolume, 0, 100)
             : defaultVolume;
-        var outputDevice = settings?["OutputDevice"]?.Value<string>() ?? "default";
-        var result = audioEngine.Play($"event:{callback}", Path.Combine(audioDirectory, audioName), volume, outputDevice);
+        // 修改原因：正式事件与“测试给队友听”必须共享虚拟麦克风输出端，不能回退到扬声器。
+        // 达成目标：未配置虚拟输出设备时跳过播放，避免将本应发送给队友的音效误播到本地。
+        var outputDevice = settings?["OutputDevice"]?.Value<string>();
+        if (string.IsNullOrWhiteSpace(outputDevice) || outputDevice == "default")
+        {
+            Console.Error.WriteLine("未配置虚拟麦克风输出设备，已跳过事件音频播放。");
+            return;
+        }
+        // 修改原因：正式事件音效只属于队友语音链路，虚拟端失效时不能泄漏到本地扬声器。
+        // 达成目标：关闭默认设备回退，让错误进入日志并保持虚拟麦克风静音。
+        var result = audioEngine.Play($"event:{callback}", audioPath, volume, outputDevice, allowFallback: false);
         if (result.UsedFallback) Console.WriteLine($"输出设备不可用，已回退到默认设备：{result.DeviceName}");
         Console.WriteLine($"{audioName} 已使用 {volume}% 音量播放");
     }

@@ -1,0 +1,161 @@
+[Version]
+Signature="$Windows NT$"
+Class=MEDIA
+ClassGUID={4d36e96c-e325-11ce-bfc1-08002be10318}
+Provider=%ProviderName%
+DriverVer=07/31/2026,1.0.0.0
+CatalogFile=TriggerPadVirtualAudio.cat
+PnpLockDown=1
+
+; 修改原因：上游安装包会复制 APO 和关键词检测器等 TriggerPad 不需要的组件。
+; 达成目标：驱动包只包含一个内核驱动文件，缩小安装面和后续维护范围。
+[SourceDisksNames]
+1=%DiskName%,,,
+
+[SourceDisksFiles]
+TriggerPadVirtualAudio.sys=1
+
+[SignatureAttributes]
+TriggerPadVirtualAudio.sys=SignatureAttributes.DRM
+
+[SignatureAttributes.DRM]
+DRMLevel=1300
+
+[DestinationDirs]
+TriggerPadVirtualAudio.CopyList=13
+
+[TriggerPadVirtualAudio.CopyList]
+TriggerPadVirtualAudio.sys
+
+[Manufacturer]
+; 修改原因：DIRID 13 仅从 Windows 10 16299 开始受支持，过宽的系统版本声明会被 INF 校验拒绝。
+; 达成目标：安装目标与 Driver Store 复制语义保持一致，避免旧系统误装。
+%ManufacturerName%=TriggerPad,NT$ARCH$.10.0...16299
+
+[TriggerPad.NT$ARCH$.10.0...16299]
+%DeviceDescription%=TriggerPadVirtualAudio,ROOT\TRIGGERPADVIRTUALAUDIO
+
+; 修改原因：虚拟设备只需要 PortCls 音频注册和自身驱动，不应沿用示例的附加注册项。
+; 达成目标：形成可由 Windows Driver Store 接受的最小根枚举音频设备安装节。
+[TriggerPadVirtualAudio.NT]
+Include=ks.inf,wdmaudio.inf
+Needs=KS.Registration,WDMAUDIO.Registration
+CopyFiles=TriggerPadVirtualAudio.CopyList
+AddReg=TriggerPadVirtualAudio.AddReg
+
+[TriggerPadVirtualAudio.AddReg]
+HKR,,AssociatedFilters,,"wdmaud,swmidi,redbook"
+HKR,,Driver,,TriggerPadVirtualAudio.sys
+HKR,Drivers,SubClasses,,"wave,midi,mixer"
+HKR,Drivers\wave\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\midi\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\mixer\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\wave\wdmaud.drv,Description,,%DeviceDescription%
+HKR,Drivers\midi\wdmaud.drv,Description,,%DeviceDescription%
+HKR,Drivers\mixer\wdmaud.drv,Description,,%DeviceDescription%
+HKR,%MediaCategories%\%RenderCustomNameGuid%,Name,,%RenderEndpointName%
+HKR,%MediaCategories%\%CaptureCustomNameGuid%,Name,,%CaptureEndpointName%
+
+; 修改原因：TriggerPad 仅需要一组渲染 Wave/Topology 接口和一组采集 Wave/Topology 接口。
+; 达成目标：Windows 只枚举“虚拟输入”和“虚拟麦克风”，不暴露 SysVAD 示例的其他端点。
+[TriggerPadVirtualAudio.NT.Interfaces]
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_WaveSpeaker%,TriggerPad.I.WaveSpeaker
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_WaveSpeaker%,TriggerPad.I.WaveSpeaker
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_WaveSpeaker%,TriggerPad.I.WaveSpeaker
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_TopologySpeaker%,TriggerPad.I.TopologySpeaker
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_TopologySpeaker%,TriggerPad.I.TopologySpeaker
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_WaveMicIn%,TriggerPad.I.WaveMicIn
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_WaveMicIn%,TriggerPad.I.WaveMicIn
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_WaveMicIn%,TriggerPad.I.WaveMicIn
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_TopologyMicIn%,TriggerPad.I.TopologyMicIn
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_TopologyMicIn%,TriggerPad.I.TopologyMicIn
+
+[TriggerPad.I.WaveSpeaker]
+AddReg=TriggerPad.I.WaveSpeaker.AddReg
+
+[TriggerPad.I.WaveSpeaker.AddReg]
+HKR,,CLSID,,%ProxyClsid%
+HKR,,FriendlyName,,%RenderWaveName%
+
+[TriggerPad.I.TopologySpeaker]
+AddReg=TriggerPad.I.TopologySpeaker.AddReg
+
+[TriggerPad.I.TopologySpeaker.AddReg]
+HKR,,CLSID,,%ProxyClsid%
+HKR,,FriendlyName,,%RenderTopologyName%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+[TriggerPad.I.WaveMicIn]
+AddReg=TriggerPad.I.WaveMicIn.AddReg
+
+[TriggerPad.I.WaveMicIn.AddReg]
+HKR,,CLSID,,%ProxyClsid%
+HKR,,FriendlyName,,%CaptureWaveName%
+
+[TriggerPad.I.TopologyMicIn]
+AddReg=TriggerPad.I.TopologyMicIn.AddReg
+
+[TriggerPad.I.TopologyMicIn.AddReg]
+HKR,,CLSID,,%ProxyClsid%
+HKR,,FriendlyName,,%CaptureTopologyName%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+[TriggerPadVirtualAudio.NT.Services]
+AddService=TriggerPadVirtualAudio,0x00000002,TriggerPadVirtualAudio.Service
+
+[TriggerPadVirtualAudio.Service]
+DisplayName=%ServiceDescription%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\TriggerPadVirtualAudio.sys
+
+[TriggerPadVirtualAudio.NT.HW]
+AddReg=TriggerPadVirtualAudio.Hardware
+
+[TriggerPadVirtualAudio.Hardware]
+; 修改原因：PortCls 音频适配器需要 FILE_DEVICE_SOUND 类型和音频客户端可访问的设备安全描述符。
+; 达成目标：设备以标准音频设备身份工作，并允许普通用户态音频客户端打开端点。
+HKR,,DeviceType,0x10001,0x0000001D
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GRGWGX;;;BA)(A;;GRGWGX;;;WD)(A;;GRGWGX;;;RC)"
+
+[TriggerPadVirtualAudio.NT.Wdf]
+KmdfService=TriggerPadVirtualAudio,TriggerPadVirtualAudio.Wdf
+
+[TriggerPadVirtualAudio.Wdf]
+KmdfLibraryVersion=$KMDFVERSION$
+
+[Strings]
+ProviderName="TriggerPad"
+ManufacturerName="TriggerPad"
+DiskName="TriggerPad 虚拟音频驱动安装盘"
+DeviceDescription="TriggerPad 虚拟音频设备"
+ServiceDescription="TriggerPad 虚拟音频驱动"
+
+KSNAME_WaveSpeaker="WaveSpeaker"
+KSNAME_TopologySpeaker="TopologySpeaker"
+KSNAME_WaveMicIn="WaveMicIn"
+KSNAME_TopologyMicIn="TopologyMicIn"
+
+ProxyClsid="{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+KSCATEGORY_AUDIO="{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+KSCATEGORY_RENDER="{65E8773E-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_CAPTURE="{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_REALTIME="{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
+KSCATEGORY_TOPOLOGY="{DDA54A40-1E4C-11D1-A050-405705C10000}"
+KSNODETYPE_ANY="{00000000-0000-0000-0000-000000000000}"
+
+MediaCategories="MediaCategories"
+RenderCustomNameGuid="{9F6D8134-FF65-4BE4-9C10-5F1735A573A1}"
+CaptureCustomNameGuid="{D48DEB08-FD1C-4D1E-B821-9064D49AE96E}"
+RenderEndpointName="TriggerPad Virtual Input"
+CaptureEndpointName="TriggerPad Virtual Microphone"
+RenderWaveName="TriggerPad Virtual Input Wave"
+RenderTopologyName="TriggerPad Virtual Input Topology"
+CaptureWaveName="TriggerPad Virtual Microphone Wave"
+CaptureTopologyName="TriggerPad Virtual Microphone Topology"
+
+PKEY_AudioEndpoint_Association="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},2"
+PKEY_AudioEndpoint_Supports_EventDriven_Mode="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"

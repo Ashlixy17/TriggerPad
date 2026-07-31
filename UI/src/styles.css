@@ -364,6 +364,50 @@ body .theme-light .native-check:checked {
 .console-line { display: block; min-height: 1.65em; white-space: normal; }
 .console-line time { color: #808080; }
 .console-line b { display: inline; width: auto; margin: 0 7px 0 4px; font-weight: 600; }
+
+/* 事件详情拆分为可滚动内容区和固定操作区，绑定行增多时底部按钮不会移动。 */
+.detail-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 20px 28px 12px; }
+.detail-scroll .compact-form { max-width: none; }
+.event-details > .detail-actions { flex: 0 0 auto; margin: 0; padding: 12px 28px 16px; border-top: 1px solid #343a40; background: inherit; }
+
+.binding-editor { display: grid; gap: 8px; min-width: 0; }
+.binding-header, .binding-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 28px; gap: 9px; align-items: center; }
+.binding-header { color: #8d989f; font-size: 11px; }
+.binding-rows { display: grid; gap: 8px; }
+.binding-row { position: relative; padding-bottom: 15px; }
+.binding-row select { width: 100%; min-width: 0; height: 35px; padding: 0 8px; color: #e0e7ea; border: 1px solid #505960; border-radius: 4px; background: #252a2f; outline: none; }
+.binding-row select:hover, .binding-row select:focus { border-color: var(--accent-color); }
+.binding-row select:focus { box-shadow: 0 0 0 2px var(--accent-soft); }
+.binding-probability { position: absolute; right: 37px; bottom: 0; color: #758188; font-size: 10px; line-height: 12px; }
+
+/* 参考 MAA NumericUpDown 的输入加上下步进结构，在 Electron 中实现等价交互。 */
+.number-stepper { display: grid; grid-template-columns: minmax(0, 1fr) 24px; height: 35px; overflow: hidden; border: 1px solid #505960; border-radius: 4px; background: #252a2f; }
+.number-stepper:focus-within { border-color: var(--accent-color); box-shadow: 0 0 0 2px var(--accent-soft); }
+.number-stepper input { width: 100%; min-width: 0; height: 33px; padding: 0 4px 0 9px; color: #e0e7ea; border: 0; background: transparent; outline: none; font-size: 12px; appearance: textfield; }
+.number-stepper input::-webkit-inner-spin-button, .number-stepper input::-webkit-outer-spin-button { margin: 0; appearance: none; }
+.stepper-buttons { display: grid; grid-template-rows: 1fr 1fr; border-left: 1px solid #465057; }
+.stepper-buttons button { position: relative; min-width: 0; padding: 0; border: 0; color: #8f9aa0; background: transparent; }
+.stepper-buttons button:first-child { border-bottom: 1px solid #465057; }
+.stepper-buttons button::before { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; border-top: 1px solid currentColor; border-left: 1px solid currentColor; }
+.stepper-up::before { transform: translate(-50%, -25%) rotate(45deg); }
+.stepper-down::before { transform: translate(-50%, -75%) rotate(225deg); }
+.stepper-buttons button:hover { color: var(--accent-color); background: var(--accent-muted); }
+
+.binding-remove { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 3px; color: #8b969c; background: transparent; font-size: 18px; line-height: 1; }
+.binding-remove:hover { color: #ed8f8f; border-color: rgba(237, 143, 143, .45); background: rgba(237, 143, 143, .08); }
+.binding-remove-placeholder { width: 28px; }
+.add-binding { justify-self: start; min-height: 30px; padding: 0 11px; border: 1px solid #505960; border-radius: 4px; color: #c4cdd1; background: #292e33; font-size: 11px; }
+.add-binding:hover { color: var(--accent-color); border-color: var(--accent-color); background: var(--accent-muted); }
+.binding-summary { display: flex; flex-wrap: wrap; gap: 5px 14px; min-height: 17px; color: #7f8b92; font-size: 10px; }
+.binding-summary strong { flex-basis: 100%; color: #e58e8e; font-weight: 500; }
+.binding-summary.invalid { color: #c88989; }
+
+.theme-light .event-details > .detail-actions { border-color: #e3e5e7; }
+.theme-light .binding-row select, .theme-light .number-stepper { color: #30383d; border-color: #cbd0d4; background: #fff; }
+.theme-light .number-stepper input { color: #30383d; }
+.theme-light .stepper-buttons { border-color: #cbd0d4; }
+.theme-light .stepper-buttons button:first-child { border-color: #cbd0d4; }
+.theme-light .add-binding { color: #59656b; border-color: #cbd0d4; background: #fff; }
 .console-line b.info { color: #6fcf97; }
 .console-line b.warn { color: #e6c86e; }
 .console-line b.error { color: #f08080; }
