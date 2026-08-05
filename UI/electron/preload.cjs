@@ -6,6 +6,10 @@ contextBridge.exposeInMainWorld('triggerPad', {
   setEventEnabled: (callback, enabled) => ipcRenderer.invoke('config:set-event-enabled', { callback, enabled }),
   updateEventAudio: (callback, changes) => ipcRenderer.invoke('config:update-event-audio', { callback, changes }),
   updateSettings: changes => ipcRenderer.invoke('settings:update', changes),
+  getUpdateState: () => ipcRenderer.invoke('update:get-state'),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  installDownloadedUpdate: () => ipcRenderer.invoke('update:install'),
+  openReleasesPage: () => ipcRenderer.invoke('update:open-releases'),
   listAudio: () => ipcRenderer.invoke('audio:list'),
   // 修改原因：渲染进程不能直接访问 Windows 录音端点。
   // 达成目标：通过受控 IPC 枚举真实麦克风，并读取常驻直通链路状态。
@@ -62,6 +66,11 @@ contextBridge.exposeInMainWorld('triggerPad', {
     const listener = (_event, update) => callback(update)
     ipcRenderer.on('converter:progress', listener)
     return () => ipcRenderer.removeListener('converter:progress', listener)
+  },
+  onUpdateState: callback => {
+    const listener = (_event, state) => callback(state)
+    ipcRenderer.on('update:state', listener)
+    return () => ipcRenderer.removeListener('update:state', listener)
   },
   onWindowMaximized: callback => {
     const listener = (_event, maximized) => callback(Boolean(maximized))

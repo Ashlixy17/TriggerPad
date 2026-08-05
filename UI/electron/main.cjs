@@ -1,8 +1,10 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, systemPreferences, Tray } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell, systemPreferences, Tray } = require('electron')
+const { autoUpdater } = require('electron-updater')
 const { execFile, execFileSync, spawn } = require('child_process')
 const fs = require('fs/promises')
 const path = require('path')
 const { initializePackagedRuntimeData } = require('./runtime-data.cjs')
+const { createAutoUpdateController } = require('./auto-update.cjs')
 const { createMutationQueue, writeJsonAtomically } = require('./serialized-json-store.cjs')
 const { virtualAudioContract, findTriggerPadVirtualInput } = require('./virtual-audio-contract.cjs')
 const {
@@ -30,7 +32,7 @@ const converterExtensions = new Set(['.wav', '.mp3', '.m4a'])
 const fallbackAccentColor = '#3d82f5'
 // 修改原因：真实麦克风、虚拟输出和本地预听属于三条不同的设备选择。
 // 达成目标：分别持久化三类端点，避免人声来源或本地预听被错误路由。
-const settingKeys = new Set(['LaunchAtStartup', 'Theme', 'DefaultVolume', 'InputDevice', 'OutputDevice', 'LocalPreviewOutputDevice', 'SmoothScroll', 'ProbabilityCalculationMode'])
+const settingKeys = new Set(['LaunchAtStartup', 'Theme', 'DefaultVolume', 'InputDevice', 'OutputDevice', 'LocalPreviewOutputDevice', 'SmoothScroll', 'ProbabilityCalculationMode', 'AutoCheckUpdates'])
 const eventStateKeys = new Set(['AudioName', 'AudioBindings', 'Enabled', 'UseCustomVolume', 'TriggerVolume'])
 const serializeEventStateMutation = createMutationQueue()
 const serializeConfigMutation = createMutationQueue()
@@ -155,6 +157,8 @@ let allowAppQuit = false
 // 达成目标：托盘负责应用常驻，只有显式退出才释放虚拟麦克风和子进程。
 let tray = null
 let isQuitting = false
+let autoUpdateController = null
+let pendingUpdateInstall = false
 // 修改原因：虚拟麦克风状态来自独立 Audio Host，窗口打开后需要立即展示最近状态。
 // 达成目标：在状态事件到达前也能向新窗口返回一致的初始状态。
 let virtualMicrophoneState = { state: 'stopped', message: '尚未启动真实麦克风直通。' }
@@ -416,6 +420,46 @@ async function listAudio() {
   })).sort((a, b) => a.fileName.localeCompare(b.fileName, 'zh-CN'))
 }
 
+function broadcastUpdateState(state) {
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send('update:state', state)
+}
+
+function finalizeUpdateInstall() {
+  pendingUpdateInstall = false
+  isQuitting = true
+  allowAppQuit = true
+  stopAudioHost()
+  // 用户已经明确选择立即安装；关闭自动退出安装后，只允许从这里进入安装流程。
+  autoUpdater.quitAndInstall(false, true)
+}
+
+async function requestUpdateInstall() {
+  if (serverProcess) {
+    pendingUpdateInstall = true
+    requestServerStop()
+    return true
+  }
+  finalizeUpdateInstall()
+  return true
+}
+
+async function confirmDownloadedUpdate(updateState) {
+  const win = BrowserWindow.getAllWindows()[0]
+  const notes = updateState.releaseNotes || '此版本未提供更新说明。'
+  const options = {
+    type: 'info',
+    title: 'TriggerPad 更新已就绪',
+    message: `TriggerPad ${updateState.availableVersion || '新版本'} 已下载完成`,
+    detail: `${notes}\n\n立即安装会关闭 TriggerPad 并重启。`,
+    buttons: ['立即重启并安装', '稍后'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  }
+  const result = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+  return result.response === 0
+}
+
 async function uniqueDestination(fileName) {
   return uniqueDestinationIn(audioPath, fileName)
 }
@@ -580,7 +624,7 @@ ipcMain.handle('settings:update', async (_event, changes) => {
       }
     }
     for (const [key, value] of Object.entries(changes || {})) {
-      if (settingKeys.has(key)) config.Settings[key] = value
+      if (settingKeys.has(key)) config.Settings[key] = key === 'AutoCheckUpdates' ? Boolean(value) : value
     }
     return { ...config.Settings }
   })
@@ -593,8 +637,15 @@ ipcMain.handle('settings:update', async (_event, changes) => {
       sendServerLog('ERROR', `切换虚拟麦克风失败：${error.message}`)
     }
   }
+  if (Object.prototype.hasOwnProperty.call(changes || {}, 'AutoCheckUpdates')) {
+    autoUpdateController?.setAutoCheckEnabled(savedSettings.AutoCheckUpdates !== false)
+  }
   return savedSettings
 })
+ipcMain.handle('update:get-state', () => autoUpdateController?.getState() || { status: 'unsupported', currentVersion: app.getVersion() })
+ipcMain.handle('update:check', () => autoUpdateController?.checkForUpdates())
+ipcMain.handle('update:install', () => autoUpdateController?.installDownloadedUpdate())
+ipcMain.handle('update:open-releases', () => shell.openExternal('https://github.com/Ashlixy17/TriggerPad/releases'))
 ipcMain.handle('audio:list', () => listAudio())
 // 修改原因：设置页此前只能枚举渲染端点，无法选择真实麦克风。
 // 达成目标：通过 Audio Host 返回录音端点，保持 NAudio 设备访问集中在 .NET 进程中。
@@ -778,6 +829,10 @@ ipcMain.handle('server:start', async () => {
       sendServerLog(code === 0 ? 'INFO' : 'ERROR', `Server process exited with code ${code ?? 'unknown'}.`)
       serverProcess = null
       for (const win of BrowserWindow.getAllWindows()) win.webContents.send('server:status', { running: false })
+      if (pendingUpdateInstall) {
+        finalizeUpdateInstall()
+        return
+      }
       if (exitAfterServerStops) {
         exitAfterServerStops = false
         allowAppQuit = true
@@ -834,7 +889,7 @@ const createWindow = () => {
     minWidth: 800,
     minHeight: 600,
     center: true,
-    title: 'TriggerPad v0.1.0',
+    title: `TriggerPad v${app.getVersion()}`,
     frame: false,
     resizable: true,
     thickFrame: true,
@@ -879,6 +934,16 @@ app.whenReady().then(async () => {
     sendServerLog('ERROR', `启动虚拟麦克风失败：${error.message}`)
   }
   createWindow()
+  autoUpdateController = createAutoUpdateController({
+    updater: autoUpdater,
+    isPackaged: app.isPackaged,
+    currentVersion: app.getVersion(),
+    readAutoCheckEnabled: async () => (await readBaseConfig()).Settings?.AutoCheckUpdates !== false,
+    broadcast: broadcastUpdateState,
+    confirmInstall: confirmDownloadedUpdate,
+    requestInstall: requestUpdateInstall,
+  })
+  await autoUpdateController.initialize()
   app.on('activate', showMainWindow)
 })
 app.on('before-quit', event => {
@@ -890,6 +955,7 @@ app.on('before-quit', event => {
   requestServerStop({ quitApp: true })
 })
 app.on('will-quit', () => {
+  autoUpdateController?.dispose()
   tray?.destroy()
   tray = null
   stopAudioHost()

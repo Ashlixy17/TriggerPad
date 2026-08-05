@@ -257,6 +257,19 @@ body .theme-light .native-check:checked {
 .settings-section .field { grid-template-columns: minmax(130px, 170px) minmax(0, 1fr); }
 .settings-section .help-body { padding: 18px 20px 20px; }
 .settings-section .help-steps { margin-top: 18px; }
+.update-settings { gap: 14px; }
+.update-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
+.update-summary > div { min-width: 0; display: grid; gap: 4px; }
+.update-summary span { color: #7e8a92; font-size: 11px; }
+.update-summary strong { min-width: 0; overflow-wrap: anywhere; color: #dce4e7; font-size: 12px; font-weight: 500; }
+.update-notes { padding: 11px 12px; border: 1px solid #3a4046; border-radius: 4px; background: #252a2f; }
+.update-notes strong { color: #dce4e7; font-size: 12px; font-weight: 500; }
+.update-notes p { max-height: 120px; margin: 7px 0 0; overflow: auto; color: #89959c; font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-actions { display: flex; gap: 8px; }
+.theme-light .update-summary span { color: #858f95; }
+.theme-light .update-summary strong, .theme-light .update-notes strong { color: #30383d; }
+.theme-light .update-notes { border-color: #d8dadd; background: #fafafa; }
+.theme-light .update-notes p { color: #737e84; }
 
 /* Three-column converter workspace. */
 .tools-panel { height: 100%; display: flex; flex-direction: column; }

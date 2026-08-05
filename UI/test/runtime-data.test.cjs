@@ -13,7 +13,11 @@ async function createFixture() {
   await fs.mkdir(path.join(resourcesPath, 'defaults'), { recursive: true })
   await fs.writeFile(
     path.join(resourcesPath, 'defaults', 'config.json'),
-    '{"PlayerDied":{"AudioName":null}}\n',
+    `${JSON.stringify({
+      Settings: { Theme: 'dark', DefaultVolume: 100, AutoCheckUpdates: true },
+      PlayerDied: { Trigger: '玩家死亡', AudioName: null, Enabled: false },
+      PlayerFlashAmountChanged: { Trigger: '玩家被闪', AudioName: null, Enabled: false }
+    }, null, 2)}\n`,
     'utf8'
   )
 
@@ -34,22 +38,33 @@ test('首次启动复制发布默认配置并创建空音频目录', async t => 
   await initializePackagedRuntimeData(fixture)
 
   assert.deepEqual(JSON.parse(await fs.readFile(fixture.configPath, 'utf8')), {
-    PlayerDied: { AudioName: null }
+    Settings: { Theme: 'dark', DefaultVolume: 100, AutoCheckUpdates: true },
+    PlayerDied: { Trigger: '玩家死亡', AudioName: null, Enabled: false },
+    PlayerFlashAmountChanged: { Trigger: '玩家被闪', AudioName: null, Enabled: false }
   })
   assert.deepEqual(await fs.readdir(fixture.audioPath), [])
 })
 
-test('升级启动不覆盖已有用户配置', async t => {
-  // 用户选择卸载时保留配置和音频，因此重装与升级必须把已有运行配置视为
-  // 用户资产。这个断言防止初始化逻辑以后退化为每次启动都复制默认配置。
+test('升级启动补齐新事件并保留已有用户配置', async t => {
+  // 修改原因：旧版运行配置只包含当时已有的事件，完全跳过初始化会让新版事件永远不可见。
+  // 达成目的：补齐默认事件和字段，同时保留用户设置、旧绑定以及无法识别的自定义数据。
   const fixture = await createFixture()
   t.after(async () => fs.rm(fixture.root, { recursive: true, force: true }))
   await fs.mkdir(path.dirname(fixture.configPath), { recursive: true })
-  await fs.writeFile(fixture.configPath, '{"personal":true}\n', 'utf8')
+  await fs.writeFile(fixture.configPath, `${JSON.stringify({
+    Settings: { Theme: 'light', AutoCheckUpdates: false },
+    PlayerDied: { AudioName: 'death.wav', Enabled: true },
+    CustomEvent: { Trigger: '自定义事件', AudioName: 'custom.wav' }
+  })}\n`, 'utf8')
 
   await initializePackagedRuntimeData(fixture)
 
-  assert.equal(await fs.readFile(fixture.configPath, 'utf8'), '{"personal":true}\n')
+  assert.deepEqual(JSON.parse(await fs.readFile(fixture.configPath, 'utf8')), {
+    Settings: { Theme: 'light', AutoCheckUpdates: false, DefaultVolume: 100 },
+    PlayerDied: { Trigger: '玩家死亡', AudioName: 'death.wav', Enabled: true },
+    CustomEvent: { Trigger: '自定义事件', AudioName: 'custom.wav' },
+    PlayerFlashAmountChanged: { Trigger: '玩家被闪', AudioName: null, Enabled: false }
+  })
 })
 
 test('发布包没有默认音频目录时初始化仍成功', async t => {

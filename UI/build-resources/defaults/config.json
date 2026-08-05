@@ -1,6 +1,7 @@
 {
   "Settings": {
     "LaunchAtStartup": false,
+    "AutoCheckUpdates": true,
     "Theme": "dark",
     "DefaultVolume": 100,
     "ProbabilityCalculationMode": "normalized-weight",
