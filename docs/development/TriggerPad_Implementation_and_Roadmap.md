@@ -58,6 +58,7 @@ CS2 GSI → Cs2GsiAdapter → GameEvent → Rule Engine → Audio System → Aud
 - [x] 接入 `PlayerDied` 回调，并提供玩家死亡后的音频播放原型。
 - [x] 提供服务启动、停止和基础服务日志转发。
 - [x] 提供基础主题设置和配置保存能力。
+- [x] 支持通过 GitHub Releases 自动检查、后台下载并由用户确认安装更新。
 - [x] 保持产品边界：当前没有读取游戏内存、注入游戏进程或执行竞技辅助操作。
 
 ### 已预留但尚未完成
@@ -131,10 +132,23 @@ npm run dev
 # 构建前端
 npm run build
 
+# 生成 Windows 安装器及自动更新元数据
+npm run package
+
 # 构建服务端
 cd ..\Server
 dotnet build
 ```
+
+## 自动更新发布约定
+
+自动更新仅使用 `Ashlixy17/TriggerPad` 的正式 GitHub Release，不接收草稿版或预发布版。每次发布必须上传同一次 `npm run package` 生成的以下文件：
+
+- `TriggerPad-Setup-<version>.exe`
+- `TriggerPad-Setup-<version>.exe.blockmap`
+- `latest.yml`
+
+缺少 `latest.yml` 时客户端无法发现更新；缺少对应的安装器或文件版本不一致时，下载与校验会失败。当前 v0.1.2 Release 没有更新元数据，因此首个包含自动更新客户端的版本仍需用户手动安装，从后续版本开始才能在应用内完成更新。
 
 ## 参考文档
 

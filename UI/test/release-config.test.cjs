@@ -24,11 +24,22 @@ test('发布默认配置存在且所有事件均未绑定音频', () => {
   const defaultConfigPath = path.join(uiRoot, 'build-resources', 'defaults', 'config.json')
   const defaults = JSON.parse(fs.readFileSync(defaultConfigPath, 'utf8'))
   assert.equal(defaults.Settings?.ProbabilityCalculationMode, 'normalized-weight', '发布默认概率模式必须为权重自动归一')
+  assert.equal(defaults.Settings?.AutoCheckUpdates, true, '自动检查更新应默认启用')
 
   for (const [callback, value] of Object.entries(defaults)) {
     if (callback === 'Settings' || !value || typeof value !== 'object') continue
     assert.equal(value.AudioName, null, `${callback}.AudioName 必须为 null`)
   }
+})
+
+test('自动更新固定使用 TriggerPad 正式 GitHub Release', () => {
+  assert.deepEqual(packageJson.build.publish, {
+    provider: 'github',
+    owner: 'Ashlixy17',
+    repo: 'TriggerPad',
+    releaseType: 'release'
+  })
+  assert.equal(typeof packageJson.dependencies?.['electron-updater'], 'string')
 })
 
 test('NSIS 构建清单锁定当前用户范围并保留用户数据', () => {

@@ -4,6 +4,13 @@ $releaseRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\Rel
 $resourcesRoot = Join-Path $releaseRoot 'win-unpacked\resources'
 $defaultConfigPath = Join-Path $resourcesRoot 'defaults\config.json'
 $defaultAudioPath = Join-Path $resourcesRoot 'defaults\audio'
+$packagePath = Join-Path $PSScriptRoot '..\package.json'
+$package = Get-Content -LiteralPath $packagePath -Raw -Encoding UTF8 | ConvertFrom-Json
+$installerName = "TriggerPad-Setup-$($package.version).exe"
+$installerPath = Join-Path $releaseRoot $installerName
+$blockMapPath = "$installerPath.blockmap"
+$latestPath = Join-Path $releaseRoot 'latest.yml'
+$updateConfigPath = Join-Path $resourcesRoot 'app-update.yml'
 
 # 原发布流程只要 electron-builder 返回成功就认为产物可发布，无法发现个人配置、
 # 个人音频或失效的默认绑定已经被复制进 resources。这里直接检查解包后的真实产物，
@@ -14,6 +21,26 @@ if (-not (Test-Path -LiteralPath $defaultConfigPath -PathType Leaf)) {
 
 if (Test-Path -LiteralPath $defaultAudioPath) {
     throw "发布产物不应包含默认音频目录：$defaultAudioPath"
+}
+
+# 客户端依赖 latest.yml 定位并校验安装器，blockmap 用于差分下载；三者必须来自同次构建。
+foreach ($requiredUpdateFile in @($installerPath, $blockMapPath, $latestPath, $updateConfigPath)) {
+    if (-not (Test-Path -LiteralPath $requiredUpdateFile -PathType Leaf)) {
+        throw "缺少自动更新发布文件：$requiredUpdateFile"
+    }
+}
+
+$latestMetadata = Get-Content -LiteralPath $latestPath -Raw -Encoding UTF8
+if ($latestMetadata -notmatch "(?m)^version:\s*$([regex]::Escape($package.version))\s*$" -or
+    $latestMetadata -notmatch [regex]::Escape($installerName)) {
+    throw 'latest.yml 与当前 package.json 版本或安装器名称不一致'
+}
+
+$updateConfig = Get-Content -LiteralPath $updateConfigPath -Raw -Encoding UTF8
+if ($updateConfig -notmatch '(?m)^provider:\s*github\s*$' -or
+    $updateConfig -notmatch '(?m)^owner:\s*Ashlixy17\s*$' -or
+    $updateConfig -notmatch '(?m)^repo:\s*TriggerPad\s*$') {
+    throw '打包应用中的 GitHub 更新源配置不正确'
 }
 
 # Windows PowerShell 5.1 会把不带 BOM 的 UTF-8 JSON 当作系统代码页读取，

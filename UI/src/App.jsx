@@ -14,6 +14,7 @@ import { useLogStream } from './logging/use-log-stream'
 
 const defaultSettings = {
   LaunchAtStartup: true,
+  AutoCheckUpdates: true,
   Theme: 'dark',
   DefaultVolume: 68,
   // 修改原因：虚拟麦克风需要明确知道真人声来自哪个录音端点。
@@ -29,6 +30,16 @@ const defaultSettings = {
   // 先把 100ms 默认值纳入 Settings 数据模型，是为了让后续四档下拉框只需更新现有字段，
   // 达到不再改动日志底层接口即可切换刷新速率的目的。
   LogFlushInterval: 100
+}
+
+const defaultUpdateState = {
+  status: 'idle',
+  currentVersion: '',
+  availableVersion: '',
+  releaseNotes: '',
+  progress: 0,
+  lastCheckedAt: '',
+  error: '',
 }
 
 function hexToRgba(hex, alpha) {
@@ -119,6 +130,7 @@ export default function App() {
   // 达成目标：独立展示虚拟麦克风的启动、运行、停止和错误状态。
   const [virtualMicrophoneState, setVirtualMicrophoneState] = useState({ state: 'stopped' })
   const [settings, setSettings] = useState(defaultSettings)
+  const [updateState, setUpdateState] = useState(defaultUpdateState)
   const [isMaximized, setIsMaximized] = useState(false)
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(false)
   const [accentColor, setAccentColor] = useState('#3d82f5')
@@ -219,6 +231,7 @@ export default function App() {
     loadInputDevices()
     loadOutputDevices()
     window.triggerPad?.getVirtualMicrophoneStatus?.().then(state => state && setVirtualMicrophoneState(state))
+    window.triggerPad?.getUpdateState?.().then(state => state && setUpdateState(state))
   }, [])
   useEffect(() => {
     const removeLogListener = window.triggerPad?.onServerLog(entry => addLog(entry.level, entry.message))
@@ -243,7 +256,16 @@ export default function App() {
       setVirtualMicrophoneState(state || { state: 'stopped' })
       if (state?.state === 'error') addLog('ERROR', `虚拟麦克风：${state.message || '未知错误'}`)
     })
-    return () => { removeLogListener?.(); removeStatusListener?.(); removeAudioListener?.(); removeVirtualMicrophoneListener?.() }
+    const removeUpdateListener = window.triggerPad?.onUpdateState?.(state => {
+      setUpdateState(state || defaultUpdateState)
+      if (state?.status === 'up-to-date') showToast('当前已是最新版本')
+      if (state?.status === 'downloaded') showToast('更新已下载完成')
+      if (state?.status === 'error') {
+        addLog('ERROR', `检查更新失败：${state.error || '未知错误'}`)
+        showToast('检查更新失败')
+      }
+    })
+    return () => { removeLogListener?.(); removeStatusListener?.(); removeAudioListener?.(); removeVirtualMicrophoneListener?.(); removeUpdateListener?.() }
   }, [])
   useEffect(() => {
     // 修改原因：USB 麦克风和虚拟音频端点都可能在窗口失焦期间发生热插拔。
@@ -551,12 +573,26 @@ export default function App() {
       return false
     }
   }
+  const checkForUpdates = async () => {
+    try { await window.triggerPad?.checkForUpdates?.() }
+    catch (error) {
+      addLog('ERROR', `检查更新失败：${error.message}`)
+      showToast('检查更新失败')
+    }
+  }
+  const installDownloadedUpdate = async () => {
+    try { await window.triggerPad?.installDownloadedUpdate?.() }
+    catch (error) {
+      addLog('ERROR', `安装更新失败：${error.message}`)
+      showToast('安装更新失败')
+    }
+  }
 
   const activeTheme = settings.Theme === 'system' ? systemTheme : settings.Theme
   const accentStyle = { '--accent-color': accentColor, '--accent-soft': hexToRgba(accentColor, 0.16), '--accent-muted': hexToRgba(accentColor, 0.09), '--accent-border': hexToRgba(accentColor, 0.58) }
   return <div className={`app-shell theme-${activeTheme}`} style={accentStyle}>
     <header className="window-titlebar">
-      <div className="titlebar-drag" onDoubleClick={() => window.triggerPad?.toggleMaximizeWindow?.()}><div className="titlebar-mark"><img src="/TriggerPad.ico" alt="" /></div><strong>TriggerPad</strong><span className="titlebar-version">v0.1.0</span></div>
+      <div className="titlebar-drag" onDoubleClick={() => window.triggerPad?.toggleMaximizeWindow?.()}><div className="titlebar-mark"><img src="/TriggerPad.ico" alt="" /></div><strong>TriggerPad</strong><span className="titlebar-version">v{updateState.currentVersion || '—'}</span></div>
       <div className="window-controls" onDoubleClick={event => event.stopPropagation()}><button type="button" className={`pin-window ${isAlwaysOnTop ? 'active' : ''}`} title={isAlwaysOnTop ? '取消置顶' : '窗口置顶'} aria-label={isAlwaysOnTop ? '取消置顶' : '窗口置顶'} onClick={toggleAlwaysOnTop} /><button type="button" className="minimize-window" title="最小化" aria-label="最小化" onClick={() => window.triggerPad?.minimizeWindow?.()} /><button type="button" className={isMaximized ? 'restore-window' : 'maximize-window'} title={isMaximized ? '还原' : '最大化'} aria-label={isMaximized ? '还原' : '最大化'} onClick={() => window.triggerPad?.toggleMaximizeWindow?.()} /><button type="button" className="close-window" title="关闭" aria-label="关闭" onClick={() => window.triggerPad?.closeWindow?.()} /></div>
     </header>
     <nav className="tabs" aria-label="主导航">{[['events', '事件'], ['logs', '日志'], ['tools', '工具'], ['settings', '设置']].map(([id, text]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{text}</button>)}</nav>
@@ -568,7 +604,7 @@ export default function App() {
       </>}
       {tab === 'logs' && <div className="wide-view"><VirtualLogList logs={logs} pendingCount={pendingCount} isFollowing={isFollowing} onFreeze={freezeLogs} onShowLatest={showLatestLogs} onClear={clearLogs} scrollClass={scrollClass} /></div>}
       {tab === 'tools' && <div className="wide-view"><Tools scrollClass={scrollClass} onAudioPoolChanged={loadAudio} onLog={addLog} onToast={showToast} /></div>}
-      {tab === 'settings' && <div className="wide-view"><Settings settings={settings} inputDevices={inputDevices} outputDevices={outputDevices} virtualMicrophoneState={virtualMicrophoneState} onUpdate={updateSettings} /></div>}
+      {tab === 'settings' && <div className="wide-view"><Settings settings={settings} inputDevices={inputDevices} outputDevices={outputDevices} virtualMicrophoneState={virtualMicrophoneState} updateState={updateState} onUpdate={updateSettings} onCheckForUpdates={checkForUpdates} onInstallUpdate={installDownloadedUpdate} onOpenReleases={() => window.triggerPad?.openReleasesPage?.()} /></div>}
     </main>
     <footer className={`app-footer ${tab === 'events' ? 'events-footer' : ''}`}>{tab === 'logs' && <StartControl running={running} onToggle={toggleRunning} />}<div className="status-strip"><Metric label="连接状态" value={running ? '已连接' : '未连接'} good={running} /><Metric label="虚拟麦克风" value={virtualMicrophoneStatusText} good={virtualMicrophoneState.state === 'running'} /><Metric label="事件源" value="CS2 GSI" /></div></footer>
     <ToastStack toasts={toasts} onAutoClose={beginToastClose} onRemove={removeToast} />
@@ -619,7 +655,7 @@ function AudioBindingEditor({ rows, mode, availableAudio, model, validation, onC
 
 function Metric({ label, value, good }) { return <div className="metric"><span>{label}</span><strong className={good ? 'good' : ''}>{value}</strong></div> }
 function StartControl({ running, onToggle }) { return <div className="start-block"><div className="listen-row"><span className="start-label">自动监听事件</span><span className={running ? 'signal live' : 'signal'}>{running ? '运行中' : '待启动'}</span></div><button className={running ? 'primary running' : 'primary'} onClick={onToggle}>{running ? '停止软件' : '启动软件'}</button></div> }
-function Settings({ settings, inputDevices, outputDevices, virtualMicrophoneState, onUpdate }) {
+function Settings({ settings, inputDevices, outputDevices, virtualMicrophoneState, updateState, onUpdate, onCheckForUpdates, onInstallUpdate, onOpenReleases }) {
   const [activeSection, setActiveSection] = useState('interface')
   const [defaultVolumeDraft, setDefaultVolumeDraft] = useState(clampVolume(settings.DefaultVolume))
   const committedDefaultVolume = useRef(clampVolume(settings.DefaultVolume))
@@ -628,6 +664,7 @@ function Settings({ settings, inputDevices, outputDevices, virtualMicrophoneStat
   const categories = [
     { id: 'interface', label: '界面设置' },
     { id: 'playback', label: '播放设置' },
+    { id: 'updates', label: '更新设置' },
     { id: 'help', label: '帮助' }
   ]
   const smooth = settings.SmoothScroll !== false
@@ -638,6 +675,24 @@ function Settings({ settings, inputDevices, outputDevices, virtualMicrophoneStat
   // 达成目标：分别校验两类设备，并引导用户只为事件链路选择虚拟输出端。
   const selectedVirtualDeviceAvailable = !settings.OutputDevice || outputDevices.some(device => device.id === settings.OutputDevice)
   const selectedPreviewDeviceAvailable = settings.LocalPreviewOutputDevice === 'default' || outputDevices.some(device => device.id === settings.LocalPreviewOutputDevice)
+  const updateStatusText = {
+    idle: '等待检查',
+    checking: '正在检查更新',
+    available: '发现新版本，正在准备下载',
+    downloading: `正在下载 · ${Math.round(updateState.progress || 0)}%`,
+    downloaded: '更新已就绪，等待安装',
+    'up-to-date': '当前已是最新版本',
+    error: `检查失败：${updateState.error || '未知错误'}`,
+    unsupported: '开发模式不支持在线更新',
+  }[updateState.status] || '等待检查'
+  const updateActionLabel = updateState.status === 'downloaded'
+    ? '重启并安装'
+    : updateState.status === 'checking'
+      ? '正在检查'
+      : updateState.status === 'error'
+        ? '重试'
+        : '立即检查更新'
+  const updateActionDisabled = ['checking', 'available', 'downloading', 'unsupported'].includes(updateState.status)
 
   useEffect(() => {
     const nextVolume = clampVolume(settings.DefaultVolume)
@@ -681,6 +736,23 @@ function Settings({ settings, inputDevices, outputDevices, virtualMicrophoneStat
       <section id="playback" className="settings-section panel" ref={node => { sectionRefs.current.playback = node }}>
         <PanelHead title="播放设置" />
         <div className="form-list settings-form-list"><Field label={`默认触发音量 · ${defaultVolumeDraft}%`}><input type="range" min="0" max="100" value={defaultVolumeDraft} onChange={event => setDefaultVolumeDraft(clampVolume(event.target.value))} onPointerUp={commitDefaultVolume} onKeyUp={commitDefaultVolume} onBlur={commitDefaultVolume} /></Field><Field label="概率计算方式"><select value={settings.ProbabilityCalculationMode} onChange={event => onUpdate({ ProbabilityCalculationMode: event.target.value })}><option value={NORMALIZED_WEIGHT_MODE}>权重自动归一</option><option value={PERCENTAGE_TOTAL_MODE}>百分比合计</option></select></Field><Field label={`真实麦克风 · ${virtualMicrophoneState.state === 'running' ? '直通中' : '未直通'}`}><select value={settings.InputDevice} onChange={event => onUpdate({ InputDevice: event.target.value })}><option value="default">跟随 Windows 默认通信麦克风</option>{!selectedInputDeviceAvailable && <option value={settings.InputDevice}>设备不可用（等待恢复或重新选择）</option>}{inputDevices.map(device => <option key={device.id} value={device.id}>{device.name}{device.isDefault ? '（系统默认）' : ''}</option>)}</select></Field><Field label="虚拟麦克风输出设备"><select value={settings.OutputDevice} onChange={event => onUpdate({ OutputDevice: event.target.value })}><option value="">请选择虚拟麦克风输出设备</option>{!selectedVirtualDeviceAvailable && <option value={settings.OutputDevice}>设备不可用（请重新选择）</option>}{outputDevices.map(device => <option key={device.id} value={device.id}>{device.name}{device.isTriggerPadVirtualInput ? '（TriggerPad 内置）' : ''}</option>)}</select></Field><Field label="本地预听输出设备"><select value={settings.LocalPreviewOutputDevice} onChange={event => onUpdate({ LocalPreviewOutputDevice: event.target.value })}><option value="default">系统默认扬声器/耳机</option>{!selectedPreviewDeviceAvailable && <option value={settings.LocalPreviewOutputDevice}>设备不可用（播放时使用默认设备）</option>}{outputDevices.map(device => <option key={device.id} value={device.id}>{device.name}{device.isDefault ? '（系统默认）' : ''}</option>)}</select></Field></div>
+      </section>
+      <section id="updates" className="settings-section panel" ref={node => { sectionRefs.current.updates = node }}>
+        <PanelHead title="更新设置" />
+        <div className="form-list settings-form-list update-settings">
+          <Toggle title="自动检查更新" hint="启动后检查，并在应用驻留期间每 6 小时检查一次" value={settings.AutoCheckUpdates !== false} setValue={value => onUpdate({ AutoCheckUpdates: value })} />
+          <div className="update-summary">
+            <div><span>当前版本</span><strong>v{updateState.currentVersion || '—'}</strong></div>
+            {updateState.availableVersion && <div><span>可用版本</span><strong>v{updateState.availableVersion}</strong></div>}
+            <div><span>更新状态</span><strong>{updateStatusText}</strong></div>
+            {updateState.lastCheckedAt && <div><span>最近检查</span><strong>{new Date(updateState.lastCheckedAt).toLocaleString('zh-CN')}</strong></div>}
+          </div>
+          {updateState.releaseNotes && <div className="update-notes"><strong>更新说明</strong><p>{updateState.releaseNotes}</p></div>}
+          <div className="update-actions">
+            <button className="primary" type="button" disabled={updateActionDisabled} onClick={updateState.status === 'downloaded' ? onInstallUpdate : onCheckForUpdates}>{updateActionLabel}</button>
+            {(updateState.status === 'error' || updateState.status === 'unsupported') && <button className="secondary" type="button" onClick={onOpenReleases}>手动下载</button>}
+          </div>
+        </div>
       </section>
       <section id="help" className="settings-section panel" ref={node => { sectionRefs.current.help = node }}>
         <PanelHead title="帮助" />
