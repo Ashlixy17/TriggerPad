@@ -1,3 +1,5 @@
+
+
 <div align="center">
 
 <img alt="TriggerPad logo" src="./UI/build-resources/TriggerPad.ico" width="256" height="256" />
@@ -40,7 +42,7 @@ TriggerPad 是一个面向 Counter-Strike 2（CS2）的事件驱动音频触发�
 ## 快速开始
 > [!WARNING]
 > 目前音频文件仅支持.wav/.mp3/.m4a格式，后续考虑增加其他音频格式的支持
-1. 启动 TriggerPad，主界面点击主界面的启动按钮先生成配置信息。
+1. 启动 TriggerPad，在主界面点击“启动”按钮生成 GSI 配置信息。
 2. 点击“导入音频”，选择需要在游戏事件发生时播放的本地音频文件。
 3. 在事件列表中选择需要配置的事件规则。
 4. 在事件详情中选择已导入的音频，并根据需要调整触发音量。
